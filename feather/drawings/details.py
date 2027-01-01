@@ -390,7 +390,7 @@ def sheet_root_joint(params, perf, ctx):
         f"It is {b['height']:.2f} deep at the middle, square to its edges (straight up it measures more, as the arms rise), its edges square to its faces: as deep as passes between the caps all the way in. Leaning {abs(np.degrees(np.arctan(b['lean']))):.1f} deg it stands midway between them, with {builtup.brace_gap(params):.1f} mm of glue at each edge, "
         f"less behind and more in front; a bevel would gain 0.2 mm of depth, and take filing two slopes on each of two plates.",
         f"Each half's caps are swept {np.degrees(np.arctan((xs[-1] - xs[0]) / reach)):.1f} deg and rise {params['wing_dihedral']:.2f} deg; the plate "
-        f"is straight, {x_b - x_0:.2f} behind the caps' middle at the plane of symmetry, and crosses it halfway along each arm. Abrade its edges and the caps just before they are glued, wipe them, and work the epoxy in at once: aluminium skins over within minutes, and bare on carbon, damp, it corrodes, so a film of epoxy goes between them everywhere. It goes into the right half on the "
+        f"is straight, {x_b - x_0:.2f} behind the caps' middle at the plane of symmetry, and crosses it halfway along each arm. Abrade it, wipe it, and at once lay one ply of {hw.light_glass} over each long edge in slow epoxy: aluminium skins over within minutes, and bare on carbon, damp, it corrodes. It goes into the right half on the "
         "jig; the left half slides on along its caps when the halves are joined. Proof-load the joint before covering (notes).", sequence.trial_joint_note(params) + "."], 190)
     return [page]
 

@@ -247,8 +247,8 @@ def _simplify(p, tol=1e-7):
     return np.array(keep)
 
 
-def _decimate(p, tol=0.005):
-    """Douglas-Peucker on a closed polygon: the vertices that keep it within `tol` [mm] (for the solid model)."""
+def _decimate(p, tol=0.01):
+    """Douglas-Peucker on a closed polygon: the vertices that keep it within `tol` [mm], a tenth of what the knife can follow (judged)."""
     p = np.asarray(p, dtype=float)
     keep = np.zeros(len(p), bool)
     i0 = int(np.argmin(p[:, 0]))
@@ -269,7 +269,15 @@ def _decimate(p, tol=0.005):
             m = a + 1 + k
             keep[m % len(p)] = True
             stack += [(a, m), (m, c)]
-    return p[keep]
+    p = p[keep]
+    while len(p) > 4:  # A step shorter than the knife can follow goes too: of its two corners the one that is missed least
+        length = np.linalg.norm(np.roll(p, -1, axis=0) - p, axis=1)
+        i = int(np.argmin(length))
+        if length[i] >= 10 * tol:
+            break
+        chords = [(k % len(p), p[k - 1], p[(k + 1) % len(p)]) for k in (i, i + 1 - len(p))]
+        p = np.delete(p, min(chords, key=lambda q: abs(_cross(q[2] - q[1], p[q[0]] - q[1])) / np.linalg.norm(q[2] - q[1]))[0], axis=0)
+    return p
 
 
 def _box(x0, x1, z0, z1):
@@ -1073,8 +1081,7 @@ def _te_parts(params) -> list:
     path, ups = _te_path(params)
     d = np.diff(path, axis=0)
     d /= np.linalg.norm(d, axis=1)[:, None]
-    g = _dihedral(params)
-    planes = np.vstack([[0.0, np.cos(g), -np.sin(g)], d[:-1] + d[1:], [0.0, 1.0, 0.0]])  # The plane of symmetry, the mitres, the tip
+    planes = np.insert(_ends(params), 1, d[:-1] + d[1:], axis=0)  # The plane of symmetry, the mitres, the tip
     common = dict(material="carbon", stock=sv.te_strip, section=(te["width"] * MM, te["height"] * MM), density=te["mass_per_length"] / te["area"])
     out = [StockPart(name=f"te_strip_{k + 1}", group="te_strip", path=path[a:b + 1], up=ups[a:b + 1], ends=planes[[a, b]], **common,
                      label=f"trailing-edge strip, rib {a} to {b}, laid flat, in one length; cut to the plane of symmetry, the mitres and the tip")
@@ -1152,16 +1159,16 @@ def _root_gusset(params, brace):
                     placement=_placement([x_in, y_face, 0.0], u_hat, [0.0, 0.0, 1.0]))
 
 
-def _screw_heads(params):
-    """The room for the heads of the wing's two screws (`wing_mount.screws`) in the top sheet [mm, the half's frame], drilled and countersunk once the halves are joined."""
+def _screw_holes(params, side):
+    """The room for the wing's two screws (`wing_mount.screws`) in the D-box's sheet of the `side`, 'upper' (their heads) or 'lower' [mm, the half's frame], drilled and countersunk once the halves are joined."""
     import cadquery as cq
 
     from feather.cad import wing_mount
 
     s, out = wing_mount.layout(params), None
     for k, screw in wing_mount.screws.items():
-        r = screw["head"][0] / 2 + 0.1
-        hole = cq.Solid.makeCylinder(r, 8.0, cq.Vector(s[f"x_{k}"], 0, s["z_head"][k] - 3.0))
+        r, z = (screw["head"][0] / 2 + 0.1, s["z_head"][k] - 3.0) if side == "upper" else (screw["d"] / 2 + 0.05, s["z_seat"][k] - 4.0)
+        hole = cq.Solid.makeCylinder(r, 8.0 if side == "upper" else 6.0, cq.Vector(s[f"x_{k}"], 0, z))
         out = hole if out is None else out.fuse(hole)
     return out.rotate(cq.Vector(0, 0, 0), cq.Vector(1, 0, 0), -params["wing_dihedral"])
 
@@ -1479,6 +1486,12 @@ def _from_symmetry(params, path) -> np.ndarray:
     return path
 
 
+def _ends(params) -> np.ndarray:
+    """The normals of the planes [half's frame] that a strip along the whole half is cut to: of symmetry, and across the span at its tip."""
+    g = _dihedral(params)
+    return np.array([[0.0, np.cos(g), -np.sin(g)], [0.0, 1.0, 0.0]])
+
+
 def _circle_xy(p1, p2, r1, r2, ref):
     """The point at distances r1, r2 from p1, p2 on the side of line p1-p2 away from `ref` (or left of p1->p2)."""
     d = np.linalg.norm(p2 - p1)
@@ -1701,9 +1714,10 @@ def _build(params):
                     placement=T))
             # Rib caps, top and bottom of the tail, and the strips that carry them past the spar
             for stem, side, (seg, t_cap, nrm) in _carbon(r):
-                path = st.to_3d(seg - nrm * t_cap[:, None] / 2, canted=(i == 0))
-                if i == 0:  # On the rib's mid-plane
+                path, up = st.to_3d(seg - nrm * t_cap[:, None] / 2, canted=(i == 0)), st.normal_to_3d(nrm)
+                if i == 0:  # On the rib's mid-plane, and flat on its edge, which leans with it
                     path += st.t_rib / 2 * np.array([0.0, np.cos(g), -np.sin(g)])
+                    up = up[:, :1] * [1.0, 0.0, 0.0] + up[:, 2:] * [0.0, np.sin(g), np.cos(g)]
                 elif i == n - 1:
                     path[:, 1] -= st.t_rib / 2
                 length = float(np.sum(np.linalg.norm(np.diff(path, axis=0), axis=1)))
@@ -1711,7 +1725,7 @@ def _build(params):
                     name=f"{stem}_{i:02d}" + (f"_{side}" if stem == "rib_cap" else ""), group="rib_cap", material="carbon",
                     stock=f"carbon strip {hw.rib_cap_width * MM:.1f} x {np.max(t_cap):.2f} mm",
                     section=(hw.rib_cap_width * MM, float(np.max(t_cap))), density=hw.carbon_density, path=path,
-                    up=st.normal_to_3d(nrm), heights=t_cap,
+                    up=up, heights=t_cap,
                     label=f"rib {i:02d} joint strip, {length:.0f} mm: under the bottom spar cap, along the nose's lower edge, and {seg[-1, 0] - r['body']['x_rib_caps']:.1f} mm of the tail's, under its bottom cap"
                     if stem == "rib_joint" else f"rib {i:02d} {side} cap" + (", on over the spar cap and along the nose" if side == "top" and "joint" in r["body"] else "")
                           + (", its aft end flush with the rib's" if side == "bottom" and not sv.bottom_covered else f", its aft {seg[-1, 0] - st.rib_cap_scarf(r['body']['x_tail_end']):.1f} mm "
@@ -1768,7 +1782,7 @@ def _build(params):
             parts.append(StockPart(
                 name=f"spar_cap_{side}_{k + 1}", group="spar_cap", material="carbon", stock=sv.cap_stock,
                 section=(cap["width"] * MM,) if cap.get("bundled") else (cap["width"] * MM, cap["height"] * MM),
-                density=cap_density, path=path, up=np.array(ups),
+                density=cap_density, path=path, up=np.array(ups), ends=None if cap.get("bundled") else _ends(params),
                 label=f"spar cap {side}, layer {k + 1}: {y_end:.1f} mm from the root"))
 
     # Web: between the stacks' inner faces, in pieces as long along the spar line as the Cricut cuts across a sheet
@@ -1881,8 +1895,8 @@ def _build(params):
                                             "grain spanwise; u along the leading edge",
                     placement=None)
                 part.formed = bands  # 3-D sections of the formed sheet (`formed_shape` lofts them)
-                if a == 0.0 and side == "upper":
-                    part.cut_by = _screw_heads(params)
+                if a == 0.0:
+                    part.cut_by = _screw_holes(params, side)
                 parts.append(part)
 
     # Leading-edge strip (A, A') and trailing-edge strip (A, A', H): along the wing's stations
@@ -1897,7 +1911,7 @@ def _build(params):
             ups.append(st.normal_to_3d(np.array([0.0, 1.0])))
         parts.append(StockPart(
             name="le_strip", group="le_strip", material="balsa", stock=f"{a_le:.2f} mm sq hard balsa (1/16 in)",
-            section=(a_le, a_le), density=balsa, path=_from_symmetry(params, path), up=np.array(ups),
+            section=(a_le, a_le), density=balsa, path=_from_symmetry(params, path), up=np.array(ups), ends=_ends(params),
             label="leading-edge strip, front corners sanded to the D-box's inside"))
         cracks = [f"{u:.1f} ({abs(a):.1f} deg {'aft' if a > 0 else 'forward'})" for _, u, a in turns(parts[-1])]
         parts[-1].label += f"; cracked where it turns, at {', '.join(cracks)} from the root" if cracks else "; bent round the edge's turns by hand, not cracked"
@@ -1928,6 +1942,9 @@ def _build(params):
             part.formed = rows
             parts.append(part)
 
+    for part in parts:  # No steps or edges that only a computer sees
+        if isinstance(part, FlatPart) and part.formed is None:
+            part.outline = _decimate(part.outline)
     out = dict(parts=parts, board_z=z_board, tabs=tab_list, extra=extra, brace=brace)
     if len(_CACHE) > 8:
         _CACHE.clear()
@@ -2153,7 +2170,7 @@ def solid_of(part):
     if isinstance(part, FlatPart):
         if part.formed is not None:
             return formed_shape(part)
-        face = _face(_decimate(part.outline))
+        face = _face(part.outline)
         solid = cq.Solid.extrudeLinear(face, cq.Vector(0, 0, part.thickness))
         return solid.moved(_matrix_location(part.placement))
     if isinstance(part, StockPart):
