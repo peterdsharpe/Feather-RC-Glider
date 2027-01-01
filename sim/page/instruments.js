@@ -31,8 +31,10 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
     }
     begin() { this.sharpen(); const { g, ratio: r } = this; g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, this.w, this.h); return g; }
   }
-  function text(g, s, x, y, color, { size = 11, weight = 400, align = 'left', base = 'middle' } = {}) {
+  // `over`: the ground's color, to stand out by from the lines that it crosses
+  function text(g, s, x, y, color, { size = 11, weight = 400, align = 'left', base = 'middle', over } = {}) {
     g.font = `${weight} ${size}px ${FONT}`; g.fillStyle = color; g.textAlign = align; g.textBaseline = base;
+    if (over) { g.strokeStyle = over; g.lineWidth = 3; g.lineJoin = 'round'; g.globalAlpha = 0.75; g.strokeText(s, x, y); g.globalAlpha = 1; }
     g.fillText(s, x, y);
   }
   function stroke(g, points, color, width = 1, dash = []) {
@@ -217,12 +219,15 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
     },
     {
       id: 'sink', name: 'Sink over airspeed', short: 'Sink', h: [100, 164],
-      teaches: 'How fast the airplane sinks at each speed. The thin curve is for still air. Rising air lifts the whole curve, and sinking air lowers it: the thick curve is for the air that you are in, and the dot on it is your climb or sink without the motor. Above the zero line you climb. The dashed line starts at the wind’s speed and touches the thick curve at the best glide over the ground, which is faster in sinking air. The least sink here is about 0.22 m/s. At sea level it is 0.19: up here the thinner air adds some 9%, and in a calm morning the very smooth air adds 7%, as the flow over the wing stays laminar for longer and then separates.',
+      teaches: 'How fast the airplane sinks at each speed. The thin curve is for still air. Rising air lifts the whole curve, and sinking air lowers it: the thick curve is for the air that you are in, and the dot by it is your climb or sink without the motor. The number at the top is only the airplane’s own sink through the air. Above the zero line you climb. The dashed line starts at the wind’s speed and touches the thick curve at the best glide over the ground, which is faster in sinking air. The least sink here is about 0.22 m/s. At sea level it is 0.19: up here the thinner air adds some 9%, and in a calm morning the very smooth air adds 7%, as the flow over the wing stays laminar for longer and then separates.',
       now: t => `${fix(t.own_sink, 2)} m/s`,
       draw(g, c, w, h, t, S) {
         const k = t.known, box = { x: 34, y: 2, w: w - 44, h: h - 18 }, air = t.air || 0, past = S.recent(12), at = p => p.air - p.own_sink;
+        const say = [[`Least sink ${fix(k.least.sink, 2)} at ${fix(k.least.V, 1)}`, c.good], k.go ? [`Best glide at ${fix(k.go.V, 1)}${Math.abs(k.go.wind) > 0.2 ? `, ${k.go.wind > 0 ? 'headwind' : 'tailwind'} ${fix(Math.abs(k.go.wind), 1)}` : ''}`, c.ink2] : [k.rises ? 'This air carries it' : 'No headway into this wind', c.ink2]];
+        if (k.banked) say.unshift(k.banked.curve ? [`Dashed: in ${k.banked.bank}° of bank`, c.plum] : [`${k.banked.bank}° of bank: too steep to hold`, c.bad]);
+        const clear = 1 - (10 + 12 * say.length) / box.h; // The share of the height over these words, in which the curve begins
         const { X, Y } = axes(g, c, box, S.reach('sink x', [Math.min(0.85 * k.stall, 1.9), Math.max(4.6, 1.95 * k.stall)], [t.airspeed, ...past.map(p => p.airspeed)], [0, 14]),
-          S.reach('sink y', [-0.6, 0], [air - t.own_sink, air - k.least.sink, (air - k.least.sink) / 0.58, ...past.map(at)], [-5, 5]), [4, 4], '', 'm/s');
+          S.reach('sink y', [-0.6, 0], [air - t.own_sink, air - k.least.sink, (air - k.least.sink) / clear, ...past.map(at)], [-5, 5]), [4, 4], '', 'm/s');
         const curve = (rows, up) => rows.map(p => [X(p.V), Y(up - p.sink)]), moved = Math.abs(air) > 0.04;
         inside(g, box.x, box.y, box.w + 6, box.h, () => {
           stroke(g, [[box.x, Y(0)], [box.x + box.w, Y(0)]], c.ink2, 1);
@@ -231,7 +236,7 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
             g.fillStyle = c.a; g.globalAlpha = 0.13; g.fill(); g.globalAlpha = 0.6; stroke(g, curve(k.curve, 0), c.a, 1.1); g.globalAlpha = 1;
           }
           stroke(g, curve(k.curve, air), c.a, 2);
-          if (k.banked && k.banked.curve) { stroke(g, curve(k.banked.curve, air), c.plum, 1.6, [4, 3]); const e = k.banked.curve.filter(p => X(p.V) < box.x + box.w - 8).pop(); if (e) text(g, `${k.banked.bank}° bank`, X(e.V), Y(air - e.sink) + 13, c.plum, { size: 10.5, align: 'right' }); }
+          if (k.banked && k.banked.curve) stroke(g, curve(k.banked.curve, air), c.plum, 1.6, [4, 3]);
           const best = k.go; // With the wind along the path, and in this air
           if (best) {
             stroke(g, [[X(best.wind), Y(0)], [X(2 * best.V - best.wind), Y(2 * (air - best.sink))]], c.ink2, 1, [5, 4]);
@@ -244,12 +249,10 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
         if (moved && Math.abs(y - from) > 9) {
           arrow(g, [x, from], [x, y + Math.sign(from - y) * 5], c.a);
           const left = x > box.x + box.w - 70;
-          text(g, `air ${signed(air, 2)}`, x + (left ? -7 : 7), (from + y) / 2, c.a, { size: 10.5, weight: 600, align: left ? 'right' : 'left' });
+          text(g, `air ${signed(air, 2)}`, x + (left ? -7 : 7), (from + y) / 2, c.a, { size: 10.5, weight: 600, align: left ? 'right' : 'left', over: c.bg });
         }
         dot(g, x, y, 5, c.b, c.bg);
-        const say = [[`Least sink ${fix(k.least.sink, 2)} at ${fix(k.least.V, 1)}`, c.good], k.go ? [`Best glide at ${fix(k.go.V, 1)}${Math.abs(k.go.wind) > 0.2 ? `, ${k.go.wind > 0 ? 'headwind' : 'tailwind'} ${fix(Math.abs(k.go.wind), 1)}` : ''}`, c.ink2] : [k.rises ? 'This air carries it' : 'No headway into this wind', c.ink2]];
-        if (k.banked && !k.banked.curve) say.unshift([`${k.banked.bank}° of bank: too steep to hold`, c.bad]);
-        say.reverse().forEach(([s, color], i) => text(g, s, box.x + 4, box.y + box.h - 7 - 12 * i, color, { size: 10.5 }));
+        say.reverse().forEach(([s, color], i) => text(g, s, box.x + 4, box.y + box.h - 7 - 12 * i, color, { size: 10.5, over: c.bg }));
       },
     },
     {
@@ -259,14 +262,16 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
       draw(g, c, w, h, t, S) {
         const k = t.known, box = { x: 34, y: 2, w: w - 44, h: h - 46 }, past = S.recent(12);
         const { X, Y } = axes(g, c, box, S.reach('lift x', [0, 0.12], [t.cd, ...past.map(q => q.cd)], [0, 1.5]), S.reach('lift y', [-0.1, 1.3], [t.cl, ...past.map(q => q.cl)], [-1.5, 2.5]), [4, 3]);
-        text(g, 'lift coefficient', box.x + 4, box.y + 7, c.ink3, { size: 10 }); text(g, 'drag coefficient', box.x + box.w, box.y + box.h - 7, c.ink3, { size: 10, align: 'right' });
+        text(g, 'drag coefficient', box.x + box.w, box.y + box.h - 7, c.ink3, { size: 10, align: 'right' });
         inside(g, box.x, box.y, box.w, box.h, () => {
           const p = k.curve.filter(q => q.CD);
           if (p.length) {
             stroke(g, p.map(q => [X(q.CD), Y(q.CL)]), c.a, 2);
             const best = p.reduce((a, q) => (q.CL / q.CD > a.CL / a.CD ? q : a)), per = best.CD / best.CL;
             stroke(g, [[X(0), Y(0)], [X(3 * per), Y(3)]], c.ink2, 1, [5, 4]);
-            text(g, `best ${fix(k.best, 1)}`, Math.max(X(0.95 * per) - 5, box.x + 52), Y(0.95), c.ink2, { size: 10.5, align: 'right' });
+            const x = Math.max(X(0.95 * per) - 5, box.x + 52), y = Y(0.95);
+            text(g, `best ${fix(k.best, 1)}`, x, y, c.ink2, { size: 10.5, align: 'right', over: c.bg });
+            if (y > box.y + 20 || x > box.x + 130) text(g, 'lift coefficient', box.x + 4, box.y + 7, c.ink3, { size: 10 });
           }
           trail(g, c, past, q => [X(q.cd), Y(q.cl)]);
         });
@@ -296,12 +301,12 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
           for (const q of s) if (q.alpha > q.stall) dot(g, X(q.y), Y(clamp(q.alpha, -4, 16)), 2.6, c.bad);
         });
         const near = s.reduce((a, q) => (q.stall - q.alpha < a.stall - a.alpha ? q : a));
-        text(g, `${near.alpha > near.stall ? `Stalled by ${fix(near.alpha - near.stall, 0)}°` : `${fix(near.stall - near.alpha, 1)}° below the stall`} ${Math.abs(near.y) < 0.15 ? 'at the middle' : `on the ${near.y < 0 ? 'left' : 'right'}, ${fix(100 * Math.abs(near.y), 0)}% out`}`, box.x + 3, 8, near.alpha > near.stall ? c.bad : c.ink, { size: 10.5 });
+        text(g, `${near.alpha > near.stall ? `Stalled by ${fix(near.alpha - near.stall, 0)}°` : `${fix(near.stall - near.alpha, 1)}° below the stall`} ${Math.abs(near.y) < 0.15 ? 'at the middle' : `on the ${near.y < 0 ? 'left' : 'right'}, ${fix(100 * Math.abs(near.y), 0)}% out`}`, box.x + 3, 8, near.alpha > near.stall ? c.bad : c.ink, { size: 10.5, over: c.bg });
       },
     },
     {
       id: 'wing', name: 'Load on the wing', short: 'Load', h: [50, 78],
-      teaches: 'The wing’s bend, to scale, seen from the front, and how much of the spar’s strength it uses, up to the red mark. The possible load grows with the square of the speed: pull gently when you are fast.',
+      teaches: 'The wing’s bend, to scale, seen from the front, and how much of the spar’s strength it uses, up to the red mark: below zero it is bent down. The possible load grows with the square of the speed: pull gently when you are fast.',
       now: t => `${fix(100 * t.bending_share, 0)}%`,
       draw(g, c, w, h, t) {
         const mid = w / 2, y = h - 22, half = mid - 16, px = half / 0.745, rise = Math.tan((t.known.dihedral || 0) * DEG);
@@ -310,8 +315,8 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
         stroke(g, [...side(1, t.tip_left).reverse(), ...side(-1, t.tip_right)], c.ink, 2.6); // From ahead, its left is at the right
         dot(g, mid, y + 2, 3.5, c.ink);
         text(g, `${fix(t.load_factor, 2)} g, tips ${signed(500 * (t.tip_left + t.tip_right), 0)} mm`, mid, 7, c.ink2, { size: 10.5, align: 'center' });
-        const share = clamp(t.bending_share, 0, 1.2) / 1.2, limit = 10 + (w - 20) / 1.2;
-        g.fillStyle = c.rule; g.fillRect(10, h - 12, w - 20, 7); g.fillStyle = t.bending_share > 0.8 ? c.bad : c.a; g.fillRect(10, h - 12, (w - 20) * share, 7);
+        const load = Math.abs(t.bending_share), share = clamp(load, 0, 1.2) / 1.2, limit = 10 + (w - 20) / 1.2;
+        g.fillStyle = c.rule; g.fillRect(10, h - 12, w - 20, 7); g.fillStyle = load > 0.8 ? c.bad : c.a; g.fillRect(10, h - 12, (w - 20) * share, 7);
         stroke(g, [[limit, h - 15], [limit, h - 2]], c.bad, 1.6);
       },
     },

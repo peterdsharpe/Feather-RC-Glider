@@ -7,7 +7,7 @@ window.FeatherSimulator = (function () {
   const VIEWS = [['pilot', 'Ground', 'From where you stand'], ['chase', 'Chase', 'From behind the airplane'], ['onboard', 'Onboard', 'From the airplane'], ['orbit', 'Around', 'Close to the airplane: drag to go round it']];
   // What the build steps trim it for in wind and under power [m/s, at sea level]: at least sink, gusts stall it (sim/tables/hands_off.py)
   const TRIMMED = 3;
-  const HELP = [['On your own', 'The sticks move the ruddervators, as the real transmitter does: the throttle mixes in 1° of down elevator at 60%.'], ['Damped', 'The same, with the stabilizer of Feather’s receiver board (SR3X) switched on. Its gyro moves the ruddervators against every turning of the nose: swoops and gusts are damped. It does not level the wings, and it works against a turn too: the same stick banks about a quarter less.'], ['Held', 'Sideways, the stick sets the bank. Up and down, it sets the speed. Let go: the wings come level, and the airplane returns to its heading and to the trim speed.']];
+  const HELP = [['On your own', 'The sticks move the ruddervators, as the real transmitter does: the throttle mixes in 1° of down elevator at 60%.'], ['Damped', 'The same, with the stabilizer on Feather’s receiver board switched on. Its gyro moves the ruddervators against every turning of the nose: swoops and gusts are damped. It does not level the wings, and it works against a turn too: the same stick banks about a quarter less.'], ['Held', 'Sideways, the stick sets the bank. Up and down, it sets the speed. Let go: the wings come level, and the airplane returns to its heading and to the trim speed.']];
   const GYRO = 65; // The sensitivity of its gyro (sim/flight/src/gyro.rs)
   const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 4];
   // The first weather that a newcomer gets: an early morning in July, nearly calm
@@ -109,7 +109,8 @@ window.FeatherSimulator = (function () {
       this.trackBy(this.prefs.ground);
       this.spanPane = this.panes.find(p => p.id === 'span');
     }
-    // The open diagrams share the height that there is: each gets what it would like, or all of them less by the same share of what they can spare
+    // The open diagrams share the height that there is: each gets what it would like, or all of them less by the same share of what they can spare; in a low window
+    // they are also drawn smaller
     fit() {
       const open = this.panes.filter(p => p.shown), key = `${this.size}|${innerHeight}|${innerWidth}`;
       if (this.fitted === key) return;
@@ -117,6 +118,8 @@ window.FeatherSimulator = (function () {
       const at = share => { for (const p of open) p.canvas.tall(Math.round(p.h[0] + share * (p.h[1] - p.h[0]))); return this.rail.scrollHeight - this.rail.clientHeight; };
       let [low, high] = [0, 1];
       this.rail.classList.remove('more');
+      this.rail.style.zoom = '';
+      for (const zoom of [0.9, 0.8]) if (at(0) > 0 && innerWidth > 1100) this.rail.style.zoom = zoom;
       if (at(1) > 0) { for (let k = 0; k < 6; k++) { const mid = (low + high) / 2; if (at(mid) > 0) high = mid; else low = mid; } if (at(low) > 0) this.rail.classList.add('more'); }
     }
 
@@ -131,8 +134,10 @@ window.FeatherSimulator = (function () {
       const [name, what] = target.dataset.tip.split('|'), b = this.tipBox = document.createElement('div'), r = this.stage.getBoundingClientRect();
       b.className = 'glass tip'; b.innerHTML = `<b>${name}</b><br>${what}`;
       this.stage.append(b);
-      b.style.left = `${clamp(x - r.left - b.offsetWidth / 2, 6, r.width - b.offsetWidth - 6)}px`;
-      b.style.top = `${clamp(target.getBoundingClientRect().top - r.top - b.offsetHeight - 8, 6, r.height)}px`;
+      // Over it; or beside the card that it is on, so as not to lie on its other choices
+      const at = target.getBoundingClientRect(), card = target.closest('.forces'), left = card ? card.getBoundingClientRect().right - r.left + 8 : x - r.left - b.offsetWidth / 2;
+      b.style.left = `${clamp(left, 6, r.width - b.offsetWidth - 6)}px`;
+      b.style.top = `${clamp(at.top - r.top - (card ? 8 : b.offsetHeight + 8), 6, Math.max(6, r.height - b.offsetHeight - 6))}px`;
     }
 
     // The card at the top left: what is asked now
@@ -336,6 +341,7 @@ window.FeatherSimulator = (function () {
       const r = Math.max(1, devicePixelRatio), w = Math.round(this.stage.clientWidth * r), h = Math.round(this.stage.clientHeight * r), size = `${w}x${h}`;
       if (this.size === size) return;
       this.size = size;
+      this.box.style.setProperty('--bar', `${this.$('.top').offsetHeight}px`); // In a narrow window it takes more than one row
       const wide = innerWidth > 1100;
       if (this.wide != null && wide !== this.wide && !(this.lesson && this.lesson.open)) for (const p of this.panes) p.show(this.paneOpen(p.id));
       this.wide = wide;
