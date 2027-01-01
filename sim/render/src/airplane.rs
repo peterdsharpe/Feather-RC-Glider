@@ -39,6 +39,8 @@ const BLURRED: f64 = 0.15;
 /// The wing's rear edge, 3 mm wide, is drawn as a ribbon from where it is so many pixels.
 const EDGE: f64 = 0.003;
 const RIBBON_UNDER: f64 = 2.5;
+/// How much of the airplane is in a pixel, from where on the coarser mesh looks as the finer one does [m].
+const COARSE: f64 = 0.0025;
 
 const BONES: usize = 15;
 
@@ -114,6 +116,8 @@ struct Show {
     picture: usize,
     /// Its shadow from the coarser mesh, close by too: at the low level.
     plain: bool,
+    /// The coarser mesh: no pixel would show more.
+    coarse: bool,
     /// The wing's rear edge is a ribbon.
     ribbons: bool,
     /// The propeller is a blur, not blades.
@@ -278,7 +282,7 @@ impl Airplane {
             painted,
             group,
             before: None,
-            show: Show { far: false, none: false, plain: false, ribbons: false, blurred: false, order: [0, 1, 2], picture: 0 },
+            show: Show { far: false, none: false, plain: false, coarse: false, ribbons: false, blurred: false, order: [0, 1, 2], picture: 0 },
         })
     }
 
@@ -424,7 +428,9 @@ impl Layer for Airplane {
         }
         let pixel = 2.0 * frame.globals.lens.x as f64 / frame.globals.size.y as f64; // At a metre
         let edges = [-0.7, 0.0, 0.7].map(|y| near(DVec3::new(0.21, y, 0.19 * f64::abs(y))));
-        self.show.ribbons = window.is_none() && self.head.ribbons > 0 && EDGE < RIBBON_UNDER * pixel * edges.into_iter().fold(f64::MAX, f64::min);
+        let pixel = pixel * edges.into_iter().fold(f64::MAX, f64::min); // There
+        self.show.ribbons = window.is_none() && self.head.ribbons > 0 && EDGE < RIBBON_UNDER * pixel;
+        self.show.coarse = pixel > COARSE;
         let mut spar = self.head.spar.map(Vec4::from_array);
         spar[1].w = self.show.ribbons as u32 as f32;
         let spin = Vec4::new(pose.propeller_angle as f32, turned as f32, kinks[0] as f32, kinks[1] as f32);
@@ -457,7 +463,7 @@ impl Layer for Airplane {
         if !self.show.far {
             self.bind(pass, 1);
             pass.set_pipeline(&self.solid.near);
-            self.solids(pass, false);
+            self.solids(pass, self.show.coarse);
         }
     }
 
