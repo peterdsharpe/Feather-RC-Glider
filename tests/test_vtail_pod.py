@@ -94,7 +94,8 @@ def test_nothing_cuts_into_the_boom(name):
     assert onp.hypot(root[:, 1], root[:, 2] - geo.boom_z).min() > adapter["outer_radius"]
     perf = json.loads((folder(name) / f"{name}.performance.json").read_text())
     margins = structure.vtail_adapter_margins(p, 0.5 * structure.RHO * perf["dive_speed"] ** 2)
-    assert float(margins["bearing"]) <= 1 + 1e-6
+    was = adapter["tab_length"] / (adapter["tab_length"] + hw.ruddervator_gap / 2)  # Their sockets went on to the hinge
+    assert float(margins["bearing"]) * was <= 1 + 1e-6
     assert float(margins["cheeks"]) * hw.lw_asa_strength / hw.lw_pla_strength <= 1 + 1e-6  # These walls were sized for LW-PLA
     assert adapter["wall"] >= hw.print_wall_min - 1e-12
     assert 0.1e-3 < adapter["mass"] < 2e-3  # A few tenths of a gram
@@ -131,7 +132,7 @@ def test_functions_are_casadi_compatible():
                  "vtail_incidence", "vtail_dihedral", "x_tail", "boom_scale"):
         q[name] = opti.variable(init_guess=onp.array(p[name]))
     values = lambda params: [  # noqa: E731
-        geo.vtail_moving_root(params),
+        *geo.vtail_moving_ends(params), geo.vtail_moving_root(params), geo.vtail_root_end(params),
         *[geo.vtail_ruddervator_clearance(params)[k] for k in range(geo.vtail_n_stations)],
         geo.vtail_aspect_ratio(params),
         geo.vtail_adapter(params)["mass"],
@@ -262,7 +263,7 @@ def test_sections_never_cross():
         assert onp.all(onp.diff([float(x.xyz_le[1]) for x in vtail.xsecs]) > 0)
         assert float(vtail.area()) == pytest.approx(float(geo.make_vtail(p).area()), rel=0.01)
         assert float(vtail.mass_properties(areal_density=0.07).mass) == pytest.approx(0.07 * 2 * float(vtail.area()), rel=0.05)
-    assert geo.vtail_moving_root(p) < geo.vtail_moving_root_limit(p) < geo.vtail_moving_root(q)
+    assert geo.vtail_root_end(p) < geo.vtail_moving_root_limit(p) < geo.vtail_root_end(q)
 
 
 WIDENING = [0.02, 0.09, 0.1, 0.09, 0.06, 0.03]  # Chords [m] that grow from a narrow root, as attempts 11 and 12 liked
@@ -270,24 +271,30 @@ WIDENING = [0.02, 0.09, 0.1, 0.09, 0.06, 0.03]  # Chords [m] that grow from a na
 
 @pytest.mark.parametrize("chords, dihedral, incidence", [(None, 40.0, 0.0), (WIDENING, 45.0, -5.0), (WIDENING, 35.0, 3.0), ([0.1] * 6, 60.0, -5.0)])
 def test_ruddervators_clear_each_other(chords, dihedral, incidence):
-    """From where it starts to its tip, each ruddervator at full throw into the V, by the chord it has there, stays
-    `hw.ruddervator_gap` off the plane of symmetry; and it starts no farther out than that takes, or the socket's
-    mouth."""
+    """From where its trailing edge starts to its tip, and all along its toed-in root, each ruddervator at full throw into the V, by the chord it has there, stays
+    `hw.ruddervator_gap` off the plane of symmetry; and it starts no farther out than that takes, or the sleeve. One strip square to the hinge would start, with the same area, at
+    `vtail_moving_root`."""
     p = {**load("design_2026"), "vtail_dihedral": dihedral, "vtail_incidence": incidence}
     p["vtail_chords"] = p["vtail_chords"] if chords is None else chords
-    start, limit, span = float(geo.vtail_moving_root(p)), float(geo.vtail_moving_root_limit(p)), p["vtail_panel_span"]
+    (hinge, start), limit, span = (float(v) for v in geo.vtail_moving_ends(p)), float(geo.vtail_moving_root_limit(p)), p["vtail_panel_span"]
     assert start < limit and onp.all(geo.vtail_ruddervator_clearance(p)[2:] >= 0)
 
-    def clear(s):
-        """The least |y| [m] of the deflected trailing edge at s, over the gap: both faces."""
-        aft = (1 - p["vtail_hinge_fraction"]) * onp.interp(s / span, geo.vtail_stations(p), p["vtail_chords"])
+    def behind(s):
+        """The ruddervator's chord at s."""
+        return (1 - p["vtail_hinge_fraction"]) * onp.interp(s / span, geo.vtail_stations(p), p["vtail_chords"])
+
+    def clear(s, aft):
+        """The least |y| [m] of the deflected ruddervator at s, `aft` of the hinge, over the gap: both faces."""
         turn, half = onp.radians(hw.ruddervator_travel), float(geo.vtail_sheet_thickness(p)) / 2
         points = [geo.vtail_point(p, s, aft * onp.cos(turn) - z * onp.sin(turn), aft * onp.sin(turn) + z * onp.cos(turn)) for z in (-half, half)]
         return min(float(q[1]) for q in points) - hw.ruddervator_gap
 
-    assert min(clear(s) for s in onp.linspace(start, span, 200)) > -1e-9
-    socket = float(geo.vtail_adapter(p)["tab_tip"])
-    assert start < socket + 1e-4 or clear(start) < 2e-4  # m: the smooth maximum's softness, 0.1 mm
+    assert min(clear(s, behind(s)) for s in onp.linspace(start, span, 200)) > -1e-9
+    bevel = float(geo.vtail_sheet_thickness(p)) * onp.tan(onp.radians(30))  # Where its inner face starts
+    assert min(clear(hinge + f * (start - hinge), f * behind(start)) for f in onp.linspace(bevel / behind(start), 1, 50)) > -1e-9
+    assert hinge > float(geo.vtail_adapter(p)["outer_radius"])
+    assert start < hinge + 1e-4 or clear(start, behind(start)) < 2e-4  # m: the smooth maximum's softness, 0.1 mm
+    assert float(geo.vtail_moving_root(p)) == pytest.approx((hinge + start) / 2)
 
 
 def test_a_chord_that_outgrows_the_clearance():
@@ -298,7 +305,7 @@ def test_a_chord_that_outgrows_the_clearance():
         p = {**load("design_2026"), "vtail_dihedral": 60.0, "vtail_incidence": -4.6, "vtail_panel_span": 0.24}
         opti = asb.Opti()
         p["vtail_chords"] = opti.variable(init_guess=onp.array(chords))
-        out = np.concatenate([np.array([geo.vtail_moving_root(p) - geo.vtail_moving_root_limit(p)]), geo.vtail_ruddervator_clearance(p)[2:]])
+        out = np.concatenate([np.array([geo.vtail_root_end(p) - geo.vtail_moving_root_limit(p)]), geo.vtail_ruddervator_clearance(p)[2:]])
         jacobian = opti.jacobian(out, p["vtail_chords"])
         assert np.shape(jacobian) == (np.size(out), len(chords))
         value = onp.asarray(opti.value(out, opti.initial()), dtype=float)
@@ -317,7 +324,7 @@ def test_plain_vtail():
     speed, margin, load = aeroelastic(out)
     assert speed >= 1.2 * 11.74 and margin >= 0 and load <= 1
     assert max(float(v) for v in structure.vtail_adapter_margins(out, Q_DIVE).values()) <= 1
-    assert geo.vtail_moving_root(out) <= geo.vtail_moving_root_limit(out)
+    assert geo.vtail_root_end(out) <= geo.vtail_moving_root_limit(out)
 
 
 def test_problem_builds_and_iterates():

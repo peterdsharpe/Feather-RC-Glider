@@ -191,6 +191,80 @@ def final(request):
     return d.load_params(Path(__file__).resolve().parent / "data" / f"{request.param}.json")
 
 
+NEXT = dict(vtail_hinge_fraction=0.5, vtail_tip_sheet_thickness=1.5e-3, vtail_nose_length=6e-3, vtail_incidence=-3.0)  # A slimmer tail, its core thinned to the tip, its nose long
+TAILS = {"feather": {}, "38 deg": dict(NEXT, vtail_dihedral=38.0), "50 deg": dict(NEXT, vtail_dihedral=50.0), "leading edge up": dict(vtail_incidence=2.0)}
+
+
+@pytest.fixture(scope="module", params=TAILS)
+def feather(request):
+    return {**d.load_params(Path(__file__).resolve().parents[1] / "designs/feather.json"), **TAILS[request.param]}
+
+
+def test_the_mount_is_one_clean_form(feather):
+    """One closed solid of few faces, flat behind, closed to the boom in front, no wall under a printed line, its skins no steeper on the printer than they can stand; off the ruddervators; and as heavy as the model has it."""
+    mount, q = tail.vtail_mount(feather).val(), tail._adapter_layout(feather)
+    assert mount.isValid() and len(mount.Solids()) == 1 and len(mount.Faces()) < 70
+    box = mount.BoundingBox()
+    assert box.xmax == pytest.approx(feather["x_tail"] * 1e3 - tail.gap / 2, abs=1e-3) and box.xmin == pytest.approx(tail.print_front(feather), abs=1e-3)
+    # In front, one ring round the boom, a line wide
+    ring = [f for f in mount.Faces() if abs(f.Center().x - box.xmin) < 1e-3]
+    assert len(ring) == 1 and ring[0].Area() == pytest.approx(np.pi * (q["outer_radius"] ** 2 - q["bore_radius"] ** 2), rel=0.01)
+    # It closes in at no more than 55 deg from the printer's vertical
+    section = tail.mount_sections(feather, q["x_front"])
+    outline = np.vstack([section["tip"], tail._bezier(section["below"], np.linspace(0, 1, 9)), tail._bezier(section["above"], np.linspace(0, 1, 9))])
+    assert np.hypot(*outline.T).max() - q["outer_radius"] < np.tan(np.radians(55)) * tail.adapter_ramp
+    # A wall everywhere: a probe at the middle of each skin, half a wall in, is inside it
+    for x in np.linspace(q["x_front"] + 0.5, q["x_back"] - 0.5, 4):
+        outer = tail.mount_sections(feather, x)
+        for curve in ("below", "above"):
+            p = tail._bezier(outer[curve], np.linspace(0.02, 0.98, 6))
+            away = np.gradient(p, axis=0) @ [[0, 1], [-1, 0]]
+            away = away / np.linalg.norm(away, axis=1)[:, None] * (1 if curve == "above" else -1)
+            inside = p + away * q["wall"] / 2 * np.sign(np.sum(away * (np.array([0, 0]) - p), axis=1))[:, None]
+            for y, z in inside:
+                assert mount.isInside(cq.Vector(x, y, geo.boom_z * 1e3 + z), 0.03), (x, curve, y, z)
+    straps = sum(area for _, area in tail.straps(feather).values()) * 1e-6 * hw.glass_ply["areal_density"]
+    assert printed_mass(tail.vtail_mount(feather), hw.lw_asa_density) + straps == pytest.approx(float(geo.vtail_adapter(feather)["mass"]), rel=0.05)
+
+
+def test_the_ruddervators_clear_everything(feather):
+    """Both up, both down, one each way, and 3 deg farther than the travel into the V: each ruddervator and its horn clear the other ones, the mount, the straps, the boom and the fixed parts."""
+    fixed = {"mount": tail.vtail_mount(feather).val(), "boom": assembly.boom(feather), **{f"strap {k}": v[0] for k, v in tail.straps(feather).items()}}
+    for deflections in ((1, 1), (-1, -1), (1, -1), (1.12, 1.12)):
+        moving = {}
+        for side, share in zip((1, -1), deflections):
+            fixed[f"fixed {side}"], ruddervator = tail.vtail_panel(feather, side, share * tail.travel).val().Solids()
+            moving[side] = (ruddervator, tail.vtail_horn(feather, side, share * tail.travel).val())
+            for name, other in fixed.items():
+                if name != f"fixed {side}" and "strap" not in name:  # (Those lie on the mount)
+                    assert ruddervator.distance(other) > 0.45, (name, deflections)
+                assert moving[side][1].distance(other) > 0.5, (name, deflections)
+        gap = min(a.distance(b) for a in moving[1] for b in moving[-1])
+        assert gap > (2 * tail.gap - 0.05 if max(deflections) <= 1 else 0.2), (gap, deflections)
+
+
+def test_the_core_thins_to_the_tip_with_a_flat_outer_face(feather):
+    parts = {p.name: p for p in tail.parts(feather) if p.name in ("vtail_fixed_right", "vtail_ruddervator_right")}
+    back, tip = np.linalg.inv(tail.panel_matrix(feather)), float(tail.planform(feather)[0][-1])
+    for p in parts.values():
+        flat = [r @ back[:3, :3].T + back[:3, 3] for r in p.formed]
+        at = np.vstack([r[:, 1:] for r in flat])
+        skin = 0.027
+        assert at[:, 1].min() == pytest.approx(tail.hinge_z(feather) + skin, abs=1e-6)  # Nowhere below
+        for r in flat:
+            y = r[:, 1].mean()
+            assert np.ptp(r[:, 2]) == pytest.approx(tail.panel_thickness(feather, y) - 2 * skin, abs=0.06)
+        assert np.ptp(flat[-1][:, 2]) == pytest.approx(feather.get("vtail_tip_sheet_thickness", feather["vtail_sheet_thickness"]) * 1e3, abs=0.01)
+        assert assembly.part_shape(p).Volume() < p.mass() / p.density * 1e9
+    nose = parts["vtail_fixed_right"].formed[-1] @ back[:3, :3].T + back[:3, 3]
+    long, half = feather.get("vtail_nose_length", tail.panel_thickness(feather, tip) / 2e3) * 1e3, np.ptp(nose[:, 2]) / 2
+    for share in (0.3, 0.7):  # A half ellipse so long
+        x = nose[:, 0].min() + share * long
+        top = nose[nose[:, 2] >= nose[:, 2].min() + half]
+        top = top[np.argsort(top[:, 0], kind="stable")]
+        assert np.interp(x, top[:, 0], top[:, 2]) - nose[:, 2].min() - half == pytest.approx(half * (1 - (1 - share) ** 2) ** 0.5, abs=0.06)
+
+
 def test_pushrods_move_and_hold_the_ruddervators(final):
     """Full throw either way within the least stroke of a servo like the brick's; free play under 0.5 deg and the trim set to 0.5 deg; no
     length of rod buckles under 1.5 times the air's load within the flight limits, or at full throw in a dive."""
@@ -263,10 +337,6 @@ def test_the_straps_carry_the_tail(final, request):
         assert shape.BoundingBox().xmax < final["x_tail"] * 1e3 - tail.hinge_tape["width"] / 2
         length, width = tail.strap_sizes(final)[name]
         assert area < length * width < 1.15 * area
-    # Nothing under the tail for grass to catch: ahead of the panels the print starts at the boom's surface and widens at less than 60 deg
-    q = tail._fairing_sections(final)
-    assert np.abs(q[0][1]).max() < tail.bore_radius(final) + 0.1
-    assert -q[1][1][:, 1].min() - tail.bore_radius(final) < 1.8 * tail.adapter_ramp
 
 
 def test_panels_have_no_square_edge_to_the_wind_and_nothing_loose_behind_the_hinge(final):

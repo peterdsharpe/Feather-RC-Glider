@@ -1321,7 +1321,7 @@ def _problem(
             # iterate shrinks to nothing sends the ratio to infinity
             requirements["vtail_sheet_strength"] = constructions._margin(1, vtail_sheet_loads, 1e-6) >= 0
             # The ruddervator starts, and the adapter's tab ends, short of the panel's next station
-            requirements["vtail_root"] = (geo.vtail_moving_root_limit(p) - geo.vtail_moving_root(p)) / p["vtail_panel_span"] >= 0
+            requirements["vtail_root"] = (geo.vtail_moving_root_limit(p) - geo.vtail_root_end(p)) / p["vtail_panel_span"] >= 0
             # From there out, the ruddervators clear each other at full throw (at the next station by `vtail_root`)
             # No wider at the tip than at the root: AeroBuildup does not resolve how the chord is spread along the panel, and the
             # lighter adapter of a narrow root (round 14: 76 mm at the root, 170 at the tip) is no reason to trust it there. The
