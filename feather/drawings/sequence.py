@@ -770,9 +770,10 @@ def _shelf(params) -> list:
             f"Stick the hook half of the velcro, {l:g} x {w:g} mm, on the shelf, its middle {pod.velcro['x']:g} mm behind the wall.",
             "Shelf on the tray, the brick's lead up beside its scoop: its wall against the motor mount's flange, its four tabs inside the tray's walls, a drop of thin CA at each. Pass: rods and servos move freely under the scoop.",
             "Lay the hatch in the shell's top. Pass: it lies level on the lip all round, and lifts out freely. If not, sand its edges.",
-            f"Hinge: {tape['length']:g} mm of {tape['width']:g} mm clear tape along the hatch's straight left edge, half on each, the hatch shut. Pass: it swings over to the left, and falls shut level.",
-            f"Seal the shell's right side under the hatch with thin CA, {pod.tab_x(params) - pod.battery_bay(params)['x0']:.0f} mm behind the cell's wall. Cured, rub on {tab['film']:g} x {tab['down'] + 2:g} mm of the same tape: it stays there.",
-            f"Tab: {tab['width']:g} mm of tape from the hatch down onto that film, its last 3 mm folded under. Pass: it peels off the film, not off the hatch, and the print stays whole."]
+            f"Seal the print where tape will lie, hatch and shell, with a wipe of thin CA: along the hatch's straight left edge, and on the right {pod.tab_x(params) - pod.battery_bay(params)['x0']:.0f} mm behind the cell's wall. Pass: smooth and dry.",
+            f"Hinge: {tape['length']:g} mm of {tape['width']:g} mm clear tape along that left edge, half on each, the hatch shut. Pass: it swings over to the left, and falls shut level.",
+            f"On the right, under the hatch, rub {tab['film']:g} x {tab['down'] + 2:g} mm of the same tape onto the shell: it stays there, and saves the print.",
+            f"Tab: {tab['width']:g} mm of tape from the hatch down onto that film, its last 3 mm folded on itself. Pass: it peels off the film, not off the hatch."]
 
 
 def cell_steps(params) -> list:
@@ -780,7 +781,7 @@ def cell_steps(params) -> list:
     l, w, _ = pod.velcro["size"]
     return [f"Once for each cell: the loop half of the velcro, {l:g} x {w:g} mm, under it, its middle {pod.velcro['x']:g} mm behind its front; on top a tongue of tape, 5 mm over its rear end, folded. Pass: its leads leave at the rear.",
             f"Charge: to 4.35 V only a cell marked HV, any other to 4.2. The brick takes {hw.brick_voltage[0]:g} to {hw.brick_voltage[1]:g} V. Pass: the charger names the right one.",
-            "Out: throttle shut, the airplane upright, held by the wing's mount. Turn the propeller level. Peel the tab off by its folded end, and lay the hatch over to the left. Pass: the cell stands free.",
+            "Out: throttle shut, the airplane upright, on its belly or in a hand at the wing's mount. Turn the propeller level. Peel the tab off by its folded end, and lay the hatch over to the left. Pass: the cell stands free.",
             "Pull the tongue up: the cell's rear comes off first. Lift it out, the plugs after it. Part the plugs by their bodies, never by the wires. Pass: nothing stays on the plug.",
             "In: fingers clear of the propeller, join the plugs, and lay them in the scoop behind the brick. Pass: the servos center.",
             "Set the cell's front against the wall, and press it down for two seconds. Pass: it touches the wall, and no wire lies under it.",

@@ -75,6 +75,7 @@ folding_propeller_x = -0.5e-3  # Center of mass, blades folded: 2.4 g of spinner
 boom_front = 12.0e-3  # Where the boom starts, in the motor mount's socket: as soon as the shell, which starts round the motor, is deep enough for it
 battery_front = 17.0e-3  # Where the cell's front stands, whatever its size, against the shelf's wall and that against the motor mount: the CG repeats at each change
 battery_room = 6e-3  # Behind the longest cell, for a fingertip, its lead, and to trim the CG (judged)
+battery_plugs = 16e-3  # Of the pod's full height behind the brick, for the cell's plugs in their scoop, however short the cell (judged)
 battery_sill = 4.0e-3  # Of the hatch's lower edge over the shelf: the cell stands out of its opening, to be held by its sides (judged)
 brick_x = 27.2e-3 + hw.brick_size[0] / 2  # Center of the brick: far enough aft for the motor's leads ahead of it
 pod_tray = 1e-3  # Printed floor under the brick, on the boom
@@ -133,14 +134,14 @@ def pod_box(params: dict) -> dict:
     """
     The shell round the brick and the cell, and how far it runs. Inside its wall it is a superellipse of exponent `pod_shape`, on which the lower corners of the brick's
     tray and the cell's upper ones stand, and the boom's sleeves at its bottom. Relative to x_nose and to the boom's axis [m]:
-    x0 (where it is full), x1 (the brick's tray ends, and the sides begin to close), x2 (near the cell's end: the top and the bottom begin to), x3 (the shell's end, on the boom);
+    x0 (where it is full), x1 (the brick's tray ends, and the sides begin to close), x2 (near the cell's end, or the plugs': the top and the bottom begin to), x3 (the shell's end, on the boom);
     half_width, top and bottom (of the shell, both positive) and end_radius, at x3.
     """
     n, shell, wall = pod_shape, hw.pod_shell_thickness, hw.pod_slot_wall
     cells = hw.battery(params)["shapes"]
     at = pod_levels(params)
     x1 = brick_x + hw.brick_size[0] / 2 + wall
-    x2 = np.softmax(x1, battery_front + cells[0][0] - 3.5e-3, softness=1e-3)  # The longest
+    x2 = np.softmax(x1 + battery_plugs, battery_front + cells[0][0] - 3.5e-3, softness=1e-3)  # The longest
     low, widest = at["bottom"], cells[-1][1] / 2 / pod_corner ** (1 / n)
     tray_width, tray_low = hw.brick_size[1] / 2 + wall + pod_fit_clearance, at["tray"] - pod_tray
 
@@ -169,7 +170,7 @@ def pod_size(params: dict) -> dict:
     """
     The pod's box round the brick on top of the boom and the cell on its shelf over it, in its printed shell (`pod_box`). Returns
     [m]: length (from x_nose to the end of the cell's room), end (of the shell, on the boom), width, height, z_top and z_bottom
-    (of the shell), and shelf_area: of the cell's shelf, for its mass.
+    (of the shell).
     """
     L = hw.battery(params)["shapes"][0][0]  # The longest kind
     box = pod_box(params)
@@ -180,7 +181,6 @@ def pod_size(params: dict) -> dict:
         height=box["top"] + box["bottom"],
         z_top=boom_z + box["top"],
         z_bottom=boom_z - box["bottom"],
-        shelf_area=2 * box["half_width"] * (L + battery_room),
     )
 
 

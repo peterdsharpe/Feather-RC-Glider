@@ -60,7 +60,7 @@ plate_fit = 0.15  # Between the plate's rim and the shell (judged)
 plate_screw_y = 9.0  # Of the plate's two nylon M2 x 6 screws, from ahead, beside the motor (judged): the motor comes off with its plate
 plate_screw = dict(head=(3.8, 1.5), length=6.0, density=1150.0)  # Nylon 6/6
 plate_boss = 2.0  # Radius of the mount's ears for them, and of its posts for the shell's screws
-plate_window = (7.3, 10.0)  # Inner and outer radius of the plate's windows, for the cooling air and the leads (judged)
+plate_window = (7.3, 9.8)  # Inner and outer radius of the plate's windows, for the cooling air and the leads (judged)
 mount_ring = (1.4, 1.6)  # Of the mount's ring inside the shell's front: its width and length (judged)
 mount_ear = 6.2  # Length of its ears
 mount_web = 0.8  # Thickness of its web and of its two struts
@@ -146,17 +146,20 @@ pod_wires_mass = hw.pod_wires_mass
 
 
 def _once(build):
-    """`build(params)`, kept for the last few designs: the shell's booleans take some 10 s each. Callers never change what they get."""
+    """`build(params, ...)`, kept for the last few designs: the shell's booleans take some 10 s each. Callers never change what they get."""
     kept = {}
 
     @functools.wraps(build)
-    def once(params):
+    def once(params, *args):
         key = repr(sorted((k, onp.asarray(v).tolist()) for k, v in params.items() if v is not None))
         if key not in kept:
             while len(kept) > 3:
                 kept.pop(next(iter(kept)))
-            kept[key] = build(params)
-        return kept[key]
+            kept[key] = {}
+        mine = kept[key]
+        if args not in mine:
+            mine[args] = build(params, *args)
+        return mine[args]
 
     return once
 
@@ -271,6 +274,7 @@ def _loft(sections: list) -> cq.Solid:
     return cq.Solid.makeLoft(wires, ruled=False)
 
 
+@_once
 def shell_loft(params: dict, inset: float = 0.0, x0: float = None, x1: float = None) -> cq.Workplane:
     """Everything `inset` [mm] inside the shell's outer surface, all along it or from x0 to x1 [mm]."""
     xs = onp.array([float(q.xyz_c[0]) * MM for q in geo.pod_xsecs(params)])
@@ -659,7 +663,8 @@ def battery_bay(params: dict) -> dict:
     x0 = params["x_nose"] * MM + geo.battery_front * MM
     x1 = params["x_nose"] * MM + float(geo.pod_size(params)["length"]) * MM
     at = geo.pod_levels(params)
-    return dict(x0=x0, x1=x1, shelf=(geo.boom_z + float(at["shelf"])) * MM, hatch=(x0 - hatch_ahead, x1 + hatch_behind), sill=(geo.boom_z + float(at["sill"])) * MM, half=float(geo.pod_box(params)["half_width"]) * MM)
+    behind = max(x1 + hatch_behind, tray_range(params)[1] + 2 * well["floor"] + plug["size"][0] - 5.0)  # However short the cell, the plugs' scoop lies under it
+    return dict(x0=x0, x1=x1, shelf=(geo.boom_z + float(at["shelf"])) * MM, hatch=(x0 - hatch_ahead, behind), sill=(geo.boom_z + float(at["sill"])) * MM, half=float(geo.pod_box(params)["half_width"]) * MM)
 
 
 def tray_range(params: dict) -> tuple:
@@ -678,26 +683,28 @@ def battery_shelf(params: dict) -> cq.Workplane:
     x_tray, x_end = tray_range(params)
     half = hw.brick_size[1] * MM / 2 + wall
     out = _box(x0, x_end, -half, half, z1 - shelf, z1)
+    narrow = cq.Workplane("XY", origin=(0, 0, z1 - 10)).polyline([(x0, 1.5 - half), (x0 + 8, -half), (x_end, -half), (x_end, half), (x0 + 8, half), (x0, half - 1.5)]).close().extrude(40)  # In front, as the shell is
     z_well, y = z_boom + well["floor"], well["half"]
     xv0, xv1 = (bay["x0"] + velcro["x"] + side * (velcro["size"][0] / 2 + 1.5) for side in (-1, 1))
     for a, b in ((bay["x0"] + 2.5, xv0), (xv1, x1 - 2.5)):  # Windows, three ahead of the patch and three behind it; beside it the floor is whole, to hold
         for y0, y1 in ((-half + 2.5, -5.5), (-4.0, 4.0), (5.5, half - 2.5)):
             out = out.cut(_box(a, b, y0, y1, z1 - 5, z1 + 5))
     for side in (1, -1):  # Its edges, turned up: what makes it stiff along
-        out = out.union(_box(x0, x_end, *sorted((side * (half - shelf), side * half)), z1 - 0.1, z1 + 1.5))
+        out = out.union(_box(x0 + 9, x_end, *sorted((side * (half - wall), side * half)), z1 - 0.1, z1 + 1.5))
         for a, b in ((x_tray + 0.3, x_tray + 3.0), (x1 + 0.2, x_end - 0.1)):  # The tabs inside the tray's walls
             out = out.union(_box(a, b, *sorted((side * (half - 2 * wall - 0.1), side * (half - wall - 0.1))), z1 - shelf - shelf_tab, z1 - 0.1))
     _, w, h = (float(v) * MM for v in hw.battery(params)["size"])
-    high = z1 + velcro["size"][2] + h
-    out = out.union(cq.Workplane("YZ", origin=(x0, 0, 0)).polyline([(-half, z1 - shelf), (half, z1 - shelf), (half, z1 + 1.5), (w / 2 + 2.0, z1 + velcro["size"][2] + 1), (w / 2 + 0.5, high), (-w / 2 - 0.5, high), (-w / 2 - 2.0, z1 + velcro["size"][2] + 1), (-half, z1 + 1.5)]).close().extrude(shelf))
+    high = z1 + velcro["size"][2] + h - 1.0  # Under the lip round the hatch's opening
+    out = out.union(cq.Workplane("YZ", origin=(x0, 0, 0)).polyline([(-half, z1 - shelf), (half, z1 - shelf), (half, z1 + 1.5), (w / 2 + 2.0, z1 + velcro["size"][2] + 1), (w / 2 - 0.5, high), (0.5 - w / 2, high), (-w / 2 - 2.0, z1 + velcro["size"][2] + 1), (-half, z1 + 1.5)]).close().extrude(shelf))
+    out = out.intersect(narrow)
     # The scoop: down behind the brick at 45 deg, level, and up again at 45 deg; its sides turned up
     t, drop, x_up = well["wall"], z1 - z_well, bay["hatch"][1] - 3.0
     rise = bay["sill"] - 2.0 - z_well
     line = [(x_end - 0.5, z1), (x_end - 0.5 + drop, z_well), (x_up - rise, z_well), (x_up, z_well + rise)]
     scoop = cq.Workplane("XZ", origin=(0, y, 0)).polyline([*line, *((a, b - t) for a, b in line[::-1])]).close().extrude(2 * y)
-    sides = cq.Workplane("XZ", origin=(0, y, 0)).polyline([(x_end - 0.5, z1 + 1.5), (x_end - 0.5 + drop - 3, z_well + 4.5), (x_up - rise + 3, z_well + 4.5), (x_up, z_well + rise + 0.2), line[3], *((a, b - 0.1) for a, b in line[2::-1])]).close().extrude(2 * y)
+    sides = cq.Workplane("XZ", origin=(0, y, 0)).polyline([(x_end - 0.5, z1), (x_end - 0.5 + drop - 3, z_well + 4.5), (x_up - rise + 3, z_well + 4.5), (x_up, z_well + rise + 0.2), line[3], *((a, b - 0.1) for a, b in line[2::-1])]).close().extrude(2 * y)
     scoop = scoop.union(sides.cut(_box(x_end - 20, x_up + 20, -y + t, y - t, z_well - 50, z1 + 50)))
-    return out.union(scoop).intersect(shell_loft(params, shell_wall + 0.25))
+    return out.union(scoop)
 
 
 def velcro_patch(params: dict) -> cq.Workplane:
@@ -797,15 +804,15 @@ def avionics_mount(params: dict) -> cq.Workplane:
     floor, W = bz0 - brick_tape, hw.brick_size[1] * MM
     z_boom, high = geo.boom_z * MM, bz1 + geo.pod_shelf_gap * MM
     r_bore = boom_radius(params, x0) + clearance
-    out = _rod(x0, x0 + sleeve_collar, 0, z_boom, r_bore + wall).union(_rod(x1 - sleeve_collar, x1, 0, z_boom, r_bore + wall))
-    out = out.union(_box(x0, x1, -W / 2 - wall, W / 2 + wall, floor - tray - 0.5, floor))
-    for side in (1, -1):
-        out = out.union(_box(x0, x1, *sorted((side * W / 2, side * (W / 2 + wall))), floor - 0.5, high).cut(_box(bx0 + 4, bx1 - 4, -30, 30, floor + 2.5, high - 2.0)))
+    w, low, cut = W / 2 + wall, floor - tray - 0.5, 1.2  # Its lower corners cut off, in the shell's round ones
+    channel = [(-w, low + cut), (-w + cut, low), (w - cut, low), (w, low + cut), (w, high), (w - wall, high), (w - wall, floor), (wall - w, floor), (wall - w, high), (-w, high)]
+    out = cq.Workplane("YZ", origin=(x0, 0, 0)).polyline(channel).close().extrude(x1 - x0).cut(_box(bx0 + 4, bx1 - 4, -30, 30, floor + 2.5, high - 2.0))  # A window in each side
+    out = out.union(_rod(x0, x0 + sleeve_collar, 0, z_boom, r_bore + wall)).union(_rod(x1 - sleeve_collar, x1, 0, z_boom, r_bore + wall))
     out = out.union(_box(bx0 - wall, bx0, -W / 2, W / 2, floor - 0.1, floor + lip))  # A rim across the front
     _, y_rod, height = tail.rod_passage(params)  # In the tray's rear edge, room for the pushrods' ends as the servos move them
     for y in (y_rod, -y_rod):
         out = out.cut(_box(bx1 - tail.servo_stroke / 2 - 0.5, x1 + wall, y - linkage_hole / 2, y + linkage_hole / 2, z_boom + height - linkage_hole / 2, floor + 0.1))
-    return out.cut(_boom_bore(params, x0, x1)).intersect(shell_loft(params, shell_wall + 0.1))
+    return out.cut(_boom_bore(params, x0, x1))
 
 
 def shell_end(params: dict) -> float:

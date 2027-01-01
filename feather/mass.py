@@ -81,19 +81,16 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
         x_nose + geo.battery_x(params),
         z=geo.boom_z + (levels["cell"][0] + levels["cell"][1]) / 2,
     )
-    ### The printed mounts and wires (`hardware.pod_mass`), with a shelf for the design's own cell in place of that
-    # for the pack on hand, and the pod's shell, over its wetted area
-    pod = geo.pod_size(params)
-    shelf_on_hand = geo.pod_size({**params, "battery_capacity": None})["shelf_area"]
-    mounts = hw.pod_mass + hw.lw_pla_density * hw.pod_shelf_share * geo.pod_shelf * (pod["shelf_area"] - shelf_on_hand)
+    ### The printed mounts and wires (`hardware.pod_mass`; the cell's shelf weighs as much under any cell, as the plugs' scoop makes up for a short one), and the pod's shell, over its wetted area
+    pod, mounts = geo.pod_size(params), hw.pod_mass
     if ours:  # Those of the pod with it, the wing's with the wing
         mass_props["pod"] = point(mounts + hw.mounts_growth_mass - hw.wing_mount_mass, x_nose + hw.pod_mounts_x, geo.boom_z + hw.pod_mounts_z) + point(hw.wing_mount_mass, x_mount, z=-1.5e-3)
     else:
         mass_props["pod"] = point(mounts, (x_nose + params["wing_chords"][0]) / 2)
     mass_props["pod_shell"] = point(
         hw.lw_pla_density * hw.pod_shell_thickness * geo.pod_wetted_area(params) + (hw.pod_shell_fittings_mass if ours else 0.0),
-        x_nose + 0.46 * pod["end"],  # Its centroid in the CAD, with its lips and tongues
-        z=(pod["z_top"] + pod["z_bottom"]) / 2,
+        x_nose + 0.427 * pod["end"],  # Its centroid in the CAD, with its lips and tongues
+        z=(pod["z_top"] + pod["z_bottom"]) / 2 - 0.7e-3,
     )
 
     ### Boom: a tapered tube from the motor mount's socket to the tail, balanced as its wall thickens
