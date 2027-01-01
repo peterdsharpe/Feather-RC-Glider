@@ -387,9 +387,9 @@ def _below_parting(params: dict, raised: float = 0.0) -> cq.Workplane:
 
 def lip_ranges(params: dict) -> list:
     """x0 and x1 [mm] of the two pieces of the lip between the shell's halves: ahead of the brick's tray, whose walls back the halves' edges along it, and behind it, as far from the tray and from the tail
-    cone as a half needs to be drawn `half_drawn` forward past them."""
+    cone as a half needs to be drawn `half_drawn` forward past them: behind the antenna's hole."""
     x0, x1 = tray_range(params)
-    return [(params["x_nose"] * MM + 8.0, x0 - 0.5), (x1 + half_drawn + 0.5, tail_cone_range(params)[0] - 22.0)]
+    return [(params["x_nose"] * MM + 8.0, x0 - 0.5), (float(antenna_path(params)[1, 0]) + antenna["hole"] + 1.0, tail_cone_range(params)[0] - 22.0)]
 
 
 @_once
@@ -752,7 +752,7 @@ def lead_paths(params: dict) -> dict:
     q, lay = plug_shape(params).val().BoundingBox(), avionics_layout(params)
     z, rim, (_, xb, zb, _), (_, xc, zc, hc) = (q.zmin + q.zmax) / 2, q.zmin + 4.5 + cell_lead / 2 + 0.3, lay["brick"], lay["battery"]
     y, mid = well["half"] + 1.7, (zc + hc) / 2
-    return dict(brick_lead=onp.array([(xb + 1.0, y, zb + 4), (xb + 8, y, zb + 4.5), (q.xmin - 6, y, rim), (q.xmin - 4, well["half"] - 1, rim), (q.xmin - 2.2, 1.0, z + 0.5), (q.xmin - 0.1, 1.0, z)]),
+    return dict(brick_lead=onp.array([(xb + 1.0, y, zb + 4), (xb + 5.3, y, zb + 4.5), (xb + 7.3, y, rim), (q.xmin - 1.5, well["half"] - 1, rim), (q.xmin - 0.6, 3.0, z + 1.2), (q.xmin - 0.4, 1.0, z)]),
                 cell_lead=onp.array([(xc + 0.9, 3.0, mid), (xc + 3.5, 3.0, mid), (q.xmax + 3.2, 2.5, q.zmax + 4.0), (q.xmax + 2.2, 1.5, z + 1.9), (q.xmax + 1.0, 1.0, z + 0.3), (q.xmax + 0.1, 1.0, z)]))
 
 

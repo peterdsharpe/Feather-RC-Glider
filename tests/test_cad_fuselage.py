@@ -13,7 +13,7 @@ from feather import geometry as geo
 from feather import hardware as hw
 
 ROOT = Path(__file__).resolve().parents[1]
-FINAL = ("feather", "A_gentle_small")  # Wing A, which Peter picked: the solve of 2026-12-30, and a smaller one
+FINAL = ("feather", "A_gentle_small")  # Wing A, which Peter picked: the solve of 2026-12-30, and a smaller one, its body 13 mm farther forward than it was solved, for the longer pod
 
 
 BLADES = dict(propeller_diameter=4.7 * 0.0254, propeller_pitch=2.4 * 0.0254, propeller_chord=13e-3)  # Those chosen, on a design from before there was a choice
@@ -22,9 +22,6 @@ BLADES = dict(propeller_diameter=4.7 * 0.0254, propeller_pitch=2.4 * 0.0254, pro
 def load(name):
     path = ROOT / "designs" / f"{name}.json"
     params = d.load_params(path if path.exists() else ROOT / "tests" / "data" / f"{name}.json")
-    if name == "A_gentle_small":  # Solved with a shorter pod: its body goes forward until the present one ends ahead of the wing's mount and its slide
-        over = params["x_nose"] + float(geo.pod_size(params)["end"]) + 1e-3 + geo.wing_mount_slide - geo.wing_mount_front * params["wing_chords"][0]
-        params.update({k: params[k] - max(float(over), 0.0) for k in ("x_nose", "x_tail", "ballast_x")})
     return {**params, **BLADES} if params["folding_propeller"] and params.get("propeller_diameter") is None else params
 
 
@@ -430,7 +427,7 @@ def test_the_battery_comes_out(design):
     plug = shapes["battery_plug"].BoundingBox()
     up = cq.Solid.makeBox(plug.xlen, plug.ylen, 40, cq.Vector(plug.xmin, plug.ymin, plug.zmin + 0.01))
     assert up.intersect(shapes["pod_shell_top"]).Volume() < 1e-3 and up.intersect(shapes["battery_shelf"]).Volume() < 1e-3 and shapes["battery_plug"].distance(shapes["pod_hatch"]) > 2.0
-    assert plug.xmin < bay["x0"] + CELLS[1][0] < plug.xmax - 5.0  # It lies partly under the cell's rear end, and mostly behind it
+    assert plug.xmin < bay["x0"] + CELLS[1][0] < plug.xmax and bay["hatch"][1] - plug.xmax > 8.0  # It lies under the cell's rear end, its lead behind: it follows the cell out, or is drawn out by the lead
     for angle in (1.0, 5.0, 20.0, 60.0, 110.0, 165.0):
         moved = pod.open_hatch(params, shapes["pod_hatch"], angle)
         assert shared(moved, shapes["pod_shell_top"]) < 0.3, angle  # mm^3: a corner that brushes the lip

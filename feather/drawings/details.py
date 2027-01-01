@@ -184,7 +184,7 @@ def sheet_pod_sections(params, perf, ctx):
     _note(page, (dr.EDGE + 5.4, page.bottom + 3.05), [
         f"- Hatch: x {bay['hatch'][0]:.1f} to {bay['hatch'][1]:.1f}, all above z {bay['sill']:.1f}; round its opening a lip {pod.shell_wall:g} thick, {pod.shell_lip:g} up inside it, {pod.shell_lip_gap:g} of room",
         f"- Hinge: tape {pod.hinge_tape['length']:g} x {pod.hinge_tape['width']:g}; tab {pod.hatch_tab['width']:g} wide at x {x_tab:.1f}, behind the folded blades, on a film that stays on the shell",
-        f"- Cell: its front at x {bay['x0']:.1f} always; longest {pod.battery_bay(params)['x1'] - bay['x0']:.0f}; velcro {l:g} x {w:g}, {h:g} high engaged (judged: measure)",
+        f"- Cell: its front at x {bay['x0']:.1f} always; room for {bay['x1'] - bay['x0']:.0f}; velcro {l:g} x {w:g}, {h:g} high engaged (judged: measure)",
         f"- Parting: level, z {pod.parting_z(params):.1f}; lip on the bottom half ahead of the tray and behind it, as the hatch's",
         f"- Tail cone from x {pod.tail_cone_range(params)[0]:.1f}: both halves reach {pod.tongue:g} into it, {pod.tongue_gap:g} of room; two holes {pod.exit_width:g} wide over the pushrods, z {z_line:.1f}",
         f"- Screws: nylon M2 x {pod.shell_screw['length']:g}, countersunk: top at x {pod.shell_screw_place(params, 1)[0]:.1f}, bottom at x {pod.shell_screw_place(params, -1)[0]:.1f}",

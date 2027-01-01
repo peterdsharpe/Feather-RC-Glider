@@ -38,6 +38,7 @@ ITEMS = {
     "glue": ("allowance", r"(brace|fastening)/", r"^Join, standing", (r"Mass and CG", r"Detail: root joint"), False, ("glue", "brace")),
     "ballast": ("allowance", r"$^", r"^Only if the slide runs out", (), False, ("cg",)),
 }
+SMALL_PARTS = hw.wing_screws_mass + hw.pod_fastenings_mass + hw.boom_glue_mass  # [kg] As `feather.mass` has them in its glue
 BUZZARD, AVIATION = ("https://www.buzzardmodels.com/4gram1spro-brick", "its seller’s page"), ("https://www.modelaviation.com/balsa", "balsa’s grades")
 
 
@@ -99,7 +100,7 @@ def _pieces(params: dict, page: dict, mine: dict) -> dict:
     return dict(
         pod=[*drawn, ("more in the model than in the CAD", mass["pod"] - sum(m for _, m, _ in drawn), False)],
         glue=[("glue in the wing", wing * hw.wing_glue_fraction[kind], False), ("the joint of the wing’s halves, and its tips", hw.wing_joint_mass[kind], False),
-              ("small parts of pod and tail, and their glue", hw.airframe_extras_mass, False), ("tape where it touches the ground", hw.wear_tape_mass, False)],
+              ("small parts of pod and tail, and their glue", SMALL_PARTS, False), ("tape where it touches the ground", hw.wear_tape_mass, False)],
         vtail=[("core", area * core, True), ("skins, with their resin", area * skins, True), ("hinge tape and glue", area * hw.vtail_fittings_areal_density, False)],
         propeller=[("propeller_blades", hinged, True), ("spinner_yoke", mass["propeller"] - hinged, True)],
         wing_dbox=[("sheet", mass["wing_dbox"] - sealer, True), ("dope", sealer, False)],
@@ -190,7 +191,7 @@ def data(params: dict, perf: dict, page: dict, saved: dict | None) -> dict:
     sealer, tabs = 1e-3 * pk["totals"]["sealer_g"], 1e-3 * (pk["totals"]["cad_as_cut_g"] - pk["totals"]["cad_flown_g"] + pk["totals"]["sealer_g"])
     at = lambda q: (q["x"], 0, q["z"])  # noqa: E731
     undrawn = [(sealer, at(by["wing_dbox"]["cad"])), (-tabs, at(by["wing_ribs"]["cad"])), (left["glue in the wing"], wing), (max(hw.wing_joint_mass[params["wing_construction"]] - brace, 0), (params["wing_chords"][0] / 2, 0, 0)),
-               (max(hw.airframe_extras_mass - small, 0), (middle, 0, geo.boom_z)), (hw.wear_tape_masses["tail"], (params["x_tail"], 0, geo.boom_z)), (hw.wear_tape_masses["tips"], (tip, 0, by["wing_trailing_edge"]["z"])),
+               (max(SMALL_PARTS - small, 0), (middle, 0, geo.boom_z)), (hw.wear_tape_masses["tail"], (params["x_tail"], 0, geo.boom_z)), (hw.wear_tape_masses["tips"], (tip, 0, by["wing_trailing_edge"]["z"])),
                (pieces["vtail"][2][1] - sum(1e-3 * r["mass_total_g"] for _, r in flown if r["group"] == "hinge"), at(by["vtail"])), (max(by["linkages"]["mass"] - by["linkages"]["cad"]["mass"], 0), at(by["linkages"]["cad"]))]
     drawn = _sum([(q["cad"]["mass"], at(q["cad"])) for q in items if q["cad"]] + undrawn)
     balance = sequence.balance(params)

@@ -1338,7 +1338,7 @@ def sheet_pod(params, perf, ctx):
     lay = pod.avionics_layout(params)
     for name, (a, b, c, e) in lay.items():
         page.polygon(Q([[a, c], [b, c], [b, e], [a, e]]), lw=THIN, fill="#d0d0ff" if name == "battery" else "#ffd0d0", zorder=4)
-        page.text(Q([(a + b) / 2, (c + e) / 2]), name, ha="center", va="center", size=FONT - 1, zorder=6, bbox=dict(fc="#d0d0ff" if name == "battery" else "#ffd0d0", ec="none", pad=0.3))
+        page.text(Q([a + (b - a) * (0.25 if name == "battery" else 0.5), (c + e) / 2]), name, ha="center", va="center", size=FONT - 1, zorder=6, bbox=dict(fc="#d0d0ff" if name == "battery" else "#ffd0d0", ec="none", pad=0.3))
     a, b, c, e = lay["battery"]
     bay = pod.battery_bay(params)
     page.polygon(Q([[a, c], [bay["x1"], c], [bay["x1"], e], [a, e]]), lw=THIN, fill="none", zorder=5)
