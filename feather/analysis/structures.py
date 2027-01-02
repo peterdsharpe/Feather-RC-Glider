@@ -106,13 +106,19 @@ def full_elevator(dsn: d.Design, speeds=None) -> dict:
     mass_props = dsn.mass_props_TOGW
     airplane = dsn.airplane.with_control_deflections(deflections_deg={"Elevator": -geo.ruddervator_travel(dsn.params)})
     airplane.xyz_ref = list(mass_props.xyz_cg)
-    alpha, loads = np.arange(-6.0, 21.0, 0.5), np.linspace(0.0, 20.0, 21)  # [g] The rate's, of which the load that it leaves is found
+    alpha, loads = np.arange(-6.0, 21.0, 0.5), np.linspace(0.0, 16.0, 81)  # [g] The rate's, close together: where a faster pitching balances the airplane just before the stall, the load jumps
     A, N = np.meshgrid(alpha, loads)
     load_factor = []
     for speed in speeds:
         aero = transition.wing_analysis(dsn.params)(airplane, asb.OperatingPoint(velocity=speed, alpha_deg=A.ravel(), q=(N.ravel() - 1) * hw.g / speed)).run()
         lift, moment = (np.reshape(np.array(aero[k]), A.shape) for k in ("L", "Cm"))
-        pulled = np.array([np.max(row[: (np.append(np.flatnonzero(m <= 0), len(alpha) - 1)[0]) + 1]) for row, m in zip(lift, moment)]) / (float(mass_props.mass) * hw.g)
+        pulled = []
+        for row, m in zip(lift, moment):
+            over = np.flatnonzero(m <= 0)
+            k = over[0] if len(over) else len(alpha)
+            at = [] if k in (0, len(alpha)) else [np.interp(0.0, -m[k - 1 : k + 1], row[k - 1 : k + 1])]  # Where it balances, between two angles
+            pulled.append(max([*row[: max(k, 1)], *at]))
+        pulled = np.array(pulled) / (float(mass_props.mass) * hw.g)
         k = np.flatnonzero(pulled <= loads)[0]  # The first rate that leaves no more load than makes it, and the one before
         load_factor.append(float(np.interp(0.0, (loads - pulled)[k - 1 : k + 1], loads[k - 1 : k + 1])) if k else 0.0)
     load_factor = np.array(load_factor)
