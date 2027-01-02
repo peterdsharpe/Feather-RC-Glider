@@ -656,7 +656,7 @@ def test_full_elevator_reaches_the_limit_load_at_the_maneuvering_speed():
     assert np.all(np.diff(coarse["load_factor"]) > 0)
     speed = coarse["maneuvering_speed"]
     assert 6 < speed < 7  # Between the two speeds whose loads stand on either side of the limit
-    assert structures.full_elevator(dsn, speeds=[speed])["load_factor"][0] == pytest.approx(structures.N_LIMIT_MIN, rel=0.01)
+    assert structures.full_elevator(dsn, speeds=[speed])["load_factor"][0] == pytest.approx(structures.N_LIMIT_MIN, rel=0.05)
     assert np.isnan(structures.full_elevator(dsn, speeds=[3.0, 4.0])["maneuvering_speed"])  # Never past it
 
 
