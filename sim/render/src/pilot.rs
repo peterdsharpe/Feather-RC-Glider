@@ -25,14 +25,13 @@ const SKULL: Vec3 = Vec3::new(0.0, -0.085, 0.030);
 const HAIR: u8 = 8;
 /// How near he must be for his finer mesh [m]: farther off, the coarse one's edges are some 2 pixels long.
 const FINE: f32 = 11.0;
-/// And for the light of his skin and hair.
-const LOOKED_AT: f32 = 8.0;
-/// The same at the low level.
+/// The same at the low level. As long as he is fine he has the light of skin, eyes and hair, too: without it his eyes are blank.
 const FINE_LOW: f32 = 6.0;
-const LOOKED_AT_LOW: f32 = 1.2;
 /// His eyes over the ground, and how near the camera may come to them before he is not drawn [m].
 const EYES: f64 = 1.66;
 const INSIDE: f32 = 0.22;
+/// He carries his head a little bowed, as in nearly all of his photos, and looks out from under his brows [rad].
+const BOWED: f64 = 0.11;
 
 /// As in shaders/pilot.wgsl.
 #[repr(C)]
@@ -86,7 +85,7 @@ fn strips(cards: &[[u8; CARD]], skull: Vec3, first: u32) -> (Vec<Vertex>, Vec<u3
         let half = width as f32 / 255.0 * 0.01;
         let (s, c) = ((tilt as f32 / 255.0 - 0.5) * std::f32::consts::TAU).sin_cos();
         let shade = 0.85 + 0.3 * own as f32 / 255.0;
-        let tint = [0.0100, 0.0078, 0.0070].map(|v: f32| ((v * shade).sqrt() * 255.0).round() as u8);
+        let tint = [0.0108, 0.0080, 0.0068].map(|v: f32| ((v * shade).sqrt() * 255.0).round() as u8);
         let base = first + vertices.len() as u32;
         for (i, p) in line.iter().enumerate() {
             let v = i as f32 / (POINTS - 1) as f32;
@@ -95,9 +94,9 @@ fn strips(cards: &[[u8; CARD]], skull: Vec3, first: u32) -> (Vec<Vertex>, Vec<u3
             let flat = way.cross(up).normalize_or(Vec3::X);
             let across = flat * c + flat.cross(way) * s;
             // They shine as one head of hair, not each for itself
-            let normal = across.cross(way) * 0.35 + up * 0.65;
+            let normal = across.cross(way) * 0.45 + up * 0.55;
             for side in [-1.0, 1.0] {
-                let place = *p + across * (side * half * (1.0 - 0.75 * v * v));
+                let place = *p + across * (side * half * (1.0 - 0.88 * v * v));
                 let small = |v: Vec3, scale: f32| v.to_array().map(|x| (x * scale).clamp(-32767.0, 32767.0).round() as i16);
                 let [x, y, z] = small(place, 32767.0 / 2.0);
                 let n = (normal + across * (side * 0.22)).normalize_or(up).to_array().map(|x| (x * 127.0).round() as i8);
@@ -106,7 +105,7 @@ fn strips(cards: &[[u8; CARD]], skull: Vec3, first: u32) -> (Vec<Vertex>, Vec<u3
                     place: [x, y, z, 0],
                     normal: [n[0], n[1], n[2], 0],
                     uv: [if side > 0.0 { 65535 } else { 0 }, (v * 65535.0) as u16],
-                    tint: [tint[0], tint[1], tint[2], 128 + layer / 2],
+                    tint: [tint[0], tint[1], tint[2], 77 + (layer as u32 * 178 / 255) as u8],
                     what: [HAIR, turns, loose, own],
                     moved: [w[0], w[1], w[2], 0],
                 });
@@ -233,7 +232,7 @@ impl Manner {
         // What is only a little aside he sees with his eyes alone
         let share = |a: f64, free: f64| a.signum() * (a.abs() - free).max(0.0);
         self.head[0].follow((share(left, 0.10) * 0.92).clamp(-1.05, 1.05), 4.5 * quick, dt);
-        self.head[1].follow((share(up, 0.06) * 0.85).clamp(-0.60, 0.60), 4.5 * quick, dt);
+        self.head[1].follow((share(up, 0.06) * 0.85 - BOWED).clamp(-0.60, 0.60), 4.5 * quick, dt);
         for (k, want) in [left, up].into_iter().enumerate() {
             let want = (want - self.head[k].at).clamp([-0.55, -0.30][k], [0.55, 0.38][k]);
             self.eyes[k] += (want - self.eyes[k]).clamp(-9.0 * whole.min(1.0), 9.0 * whole.min(1.0));
@@ -273,8 +272,6 @@ impl Manner {
 struct Show {
     seen: bool,
     fine: bool,
-    /// With the light of skin, eyes and hair.
-    looked_at: bool,
     /// Its shadow from the finer mesh, in the nearest cascade.
     sharp: bool,
     shades: [bool; 4],
@@ -388,7 +385,6 @@ impl Layer for Pilot {
             seen: !inside && within(&sides_of(&frame.globals.view_proj_plain), eye, low, high),
             fine,
             sharp: fine && !modest,
-            looked_at: far < if modest { LOOKED_AT_LOW } else { LOOKED_AT } && fine,
             shades: frame.globals.cascades.map(|c| within(&sides_of(&c), eye, low, high)),
         };
         // From afar he is thinner than a texel of the farthest shadows
@@ -415,7 +411,7 @@ impl Layer for Pilot {
         }
     }
     fn glass(&self, pass: &mut wgpu::RenderPass) {
-        if self.show.seen && self.show.looked_at {
+        if self.show.seen && self.show.fine {
             pass.set_bind_group(1, &self.group, &[]);
             self.take(pass);
             for (pipeline, which) in [(&self.skin, &[1][..]), (&self.hair, &[2, 3]), (&self.lens, &[4])] {

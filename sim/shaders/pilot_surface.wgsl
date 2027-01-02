@@ -11,7 +11,7 @@ struct Out {
   @location(2) normal: vec3f,
   @location(3) uv: vec2f,
   @location(4) tint: vec4f,
-  @location(5) way: vec4f,  // Of a strand; or toward the camera in the eye's axes; or as x how far the cloth has folds. And the second of its numbers
+  @location(5) way: vec4f,  // Of a strand; or toward the camera in the eye's axes. And the second of its numbers
   @location(6) what: vec2f, // How far it goes with the head, and the first of its numbers
   @location(7) @interpolate(flat) kind: u32,
   @location(8) sun: f32,    // Of hair close by: the share of its light that no shadow takes
@@ -21,7 +21,6 @@ fn placed(v: Vertex) -> Out {
   let was = (pilot.before.body * vec4f(held(v, pilot.before), 1.0)).xyz;
   let kind = kind_of(v);
   var way = vec3f(0.0);
-  if (kind == HOODIE) { way.x = v.moved.x; }
   if (kind == HAIR) { way = facing(v.moved.xyz, v, pilot.now); }
   if (kind == EYE) {
     way = vec3f(dot(-rel, facing(vec3f(1.0, 0.0, 0.0), v, pilot.now)), dot(-rel, facing(vec3f(0.0, 1.0, 0.0), v, pilot.now)), dot(-rel, facing(vec3f(0.0, 0.0, 1.0), v, pilot.now)));
@@ -50,20 +49,22 @@ fn strand(v: Out, g: Grain) -> Strand {
   let uv = v.uv;
   let loose = v.what.y;
   let own = v.way.w;
-  let count = mix(22.0, 7.0, step(0.1, loose));
+  let count = mix(9.0, 3.0, step(0.1, loose));
   let x = uv.x * count;
   let i = floor(x);
   let r = hash2(vec2f(i + 0.5, own * 255.0 + 0.5));
   let q = fract(r * 7.31);
-  let wide = mix(1.0, 0.42, uv.y * uv.y) * (0.65 + 0.5 * q) * mix(1.0, 0.45, step(0.1, loose));
+  let wide = mix(1.0, 0.34, uv.y * uv.y) * (0.60 + 0.5 * q) * mix(1.0, 0.55, step(0.1, loose));
   let at = (fract(x) - 0.5 - 0.25 * (r - 0.5)) * 2.0;
   let pixel = max((abs(g.ux.x) + abs(g.uy.x)) * count, 1e-4);
   let sharp = saturate((wide - abs(at)) / (2.0 * pixel) + 0.5);
-  let ends = smoothstep(0.0, 0.22, 0.45 + 0.55 * r - uv.y);
+  let ends = smoothstep(0.0, 0.22, 0.42 + 0.62 * r - uv.y);
   let sides = smoothstep(0.0, 0.12, uv.x) * smoothstep(1.0, 0.88, uv.x);
   let far = smoothstep(0.45, 1.3, pixel);
   let cover = mix(sharp, saturate(wide * 0.95), far) * ends * mix(1.0, sides, 0.6);
-  return Strand(cover, mix(r, 0.5, far * 0.7), at * (1.0 - far));
+  // From farther off one sees some of them together as one
+  let some = hash2(vec2f(floor(x / 3.6 + own * 3.0) + 9.5, own * 255.0 + 7.5));
+  return Strand(cover, mix(r, some, 0.35 + 0.5 * far), at * (1.0 - far));
 }
 // Lashes: fewer and finer ones below
 fn lash(v: Out, g: Grain) -> f32 {

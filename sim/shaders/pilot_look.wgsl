@@ -23,10 +23,10 @@ fn skin_light(v: Out, albedo: vec3f, n: vec3f, fine: vec3f, rough: f32, thin: f3
   let lit = saturate3((side + goes) / (1.0 + goes)) * pow(vec3f(sun.w), vec3f(0.9, 1.04, 1.07));
   var c = albedo / PI * lit * sun.rgb;
   let all = vec3f(luminance(albedo));
-  c += albedo / PI * sky_irradiance(normalize(n + 0.5 * fine)) * to_and_fro(open, albedo);
+  c += albedo / PI * sky_irradiance(normalize(n + 0.5 * fine)) * mix(vec3f(open), to_and_fro(open, albedo), 0.45);
   // Ears and nostrils glow against the light
   let through = saturate(0.35 - 0.8 * dot(n, l)) * (0.4 + 0.6 * pow(saturate(dot(-l, view)), 2.0));
-  c += thin * through * vec3f(0.30, 0.055, 0.020) / PI * sun.rgb * mix(0.35, 1.0, sun.w);
+  c += thin * through * vec3f(0.15, 0.042, 0.020) / PI * sun.rgb * mix(0.35, 1.0, sun.w);
   // Two kinds of gloss: of the skin, and of the oil on it; hairs that lie over it, brows and roots, hide it
   let bare = mix(0.15, 1.0, smoothstep(0.015, 0.14, luminance(albedo)));
   let h = normalize(l + view);
@@ -65,7 +65,7 @@ fn eye_light(v: Out) -> vec3f {
   let angle = atan2(p.y, p.x);
   let fiber = soft_noise(vec2f(angle * 22.0 + 90.0, d * 9.0)) * 0.6 + soft_noise(vec2f(angle * 61.0 + 300.0, d * 14.0)) * 0.4;
   let t = saturate((d - pupil) / (iris - pupil));
-  var brown = mix(vec3f(0.085, 0.040, 0.016), vec3f(0.040, 0.019, 0.010), t) * (0.55 + 0.95 * fiber);
+  var brown = mix(vec3f(0.120, 0.060, 0.026), vec3f(0.062, 0.031, 0.016), t) * (0.55 + 0.95 * fiber);
   brown *= 1.0 - 0.75 * smoothstep(0.72, 1.0, t);
   brown *= smoothstep(pupil - 0.02, pupil + 0.03, d);
   let white = mix(vec3f(0.62, 0.55, 0.50), vec3f(0.55, 0.36, 0.30), smoothstep(0.45, 0.95, abs(q.x)));
@@ -87,7 +87,7 @@ fn eye_light(v: Out) -> vec3f {
 
 @vertex fn vs_hair(v: Vertex) -> Out {
   var o = placed(v);
-  o.sun = sun_visibility_simple(o.rel, normalize(o.normal), vec2u(0u));
+  o.sun = sun_visibility_simple(o.rel, normalize(o.normal), vec2u(0u)) * cloud_light(o.rel) * terrain_shadow(o.rel);
   return o;
 }
 fn hair_light(v: Out, t: Strand) -> vec3f {
@@ -98,11 +98,11 @@ fn hair_light(v: Out, t: Strand) -> vec3f {
   n = normalize(n - way * dot(n, way));
   let across = cross(way, n);
   n = normalize(n + across * t.round_ * 0.5);
-  let sun = vec4f(sun_light(v.rel) * cloud_light(v.rel) * terrain_shadow(v.rel), v.sun);
+  let sun = vec4f(sun_light(v.rel), v.sun);
   let open = v.tint.a;
-  let tint = v.tint.rgb * v.tint.rgb * (0.7 + 0.6 * t.tone);
+  let tint = v.tint.rgb * v.tint.rgb * (0.4 + 1.2 * t.tone);
   let h = normalize(l + view);
-  let lean = 0.07 * (t.tone - 0.5);
+  let lean = 0.22 * (t.tone - 0.5) + 0.16 * (v.way.w - 0.5);
   // The first gloss, from the strands' outside toward the root, white; the second, from within, farther up and in their color
   let w1 = normalize(way + n * (0.07 + lean));
   let w2 = normalize(way - n * (0.12 - lean));
@@ -112,11 +112,11 @@ fn hair_light(v: Out, t: Strand) -> vec3f {
   let s2 = pow(saturate(1.0 - c2 * c2), 26.0);
   let side = saturate(dot(n, l) * 0.8 + 0.2);
   let f = 0.046 + 0.5 * pow(1.0 - saturate(dot(view, h)), 5.0);
-  var c = (f * s1 * 0.27 + vec3f(0.040, 0.025, 0.018) * s2 * 0.11) * side * sun.rgb * sun.w * open;
+  var c = (f * s1 * 0.20 + vec3f(0.050, 0.028, 0.017) * s2 * 0.13) * (0.3 + 1.4 * t.tone) * side * sun.rgb * sun.w * open;
   c += tint / PI * (side * sun.rgb * sun.w + sky_irradiance(n) * open);
   // The sky in them
   let up = normalize(reflect(-view, n) - way * dot(reflect(-view, n), way) * 0.6);
-  c += 0.020 * (0.5 + 1.0 * t.tone) * sky_reflection(up, 0.45) * open * open;
+  c += vec3f(0.013, 0.011, 0.0095) * (0.5 + 1.0 * t.tone) * sky_reflection(up, 0.45) * open * open;
   // And what comes through their edge from behind
   c += vec3f(0.20, 0.10, 0.048) * pow(saturate(dot(-l, view)), 6.0) * 0.35 * sun.rgb * sun.w * open * (0.3 + 0.7 * smoothstep(0.5, 1.0, v.uv.y));
   return c;
@@ -143,8 +143,9 @@ fn hair_light(v: Out, t: Strand) -> vec3f {
 @fragment fn fs_hair(v: Out) -> Look {
   let g = grain(v);
   if (v.kind == LASH) { return shown(v, vec3f(0.006, 0.005, 0.004) * sky_irradiance(vec3f(0.0, 0.0, 1.0)), lash(v, g)); }
-  if (v.way.w == 0.5 && v.what.y > 0.9) { return shown(v, hair_light(v, Strand(1.0, 0.4, 0.0)) * 0.55, 1.0); }
+  if (v.way.w == 0.5 && v.what.y > 0.9) { return shown(v, hair_light(v, Strand(1.0, 0.1, 0.0)) * 0.25, 1.0); }
   let t = strand(v, g);
+  if (t.cover < 0.04) { discard; }
   return shown(v, hair_light(v, t), t.cover);
 }
 // Clear lenses: a faint mirror of the sky, of a greenish coat, and the sun's glint
