@@ -1176,8 +1176,8 @@ def _root_tongue(params, brace) -> tuple:
     A tongue of the D-box's top sheet, or on H a fillet (`_root_fillet`). The film is glued to it: over a hole there it would sag, and it reads as a gap."""
     gusset, root, g = _root_gusset(params, brace), station(params, 0.0), _dihedral(params)
     a, b = (gusset.placement @ [u, 0.0, 0.0, 1.0] for u in (gusset.outline[:, 0].min(), gusset.outline[:, 0].max()))
-    y0 = root.t_rib / np.cos(g) + root.to_half(np.array([root.xs, root.z_upper(0.0, root.xs)]))[1] * np.tan(g) + 0.5  # Clear of the root rib
-    y0 = max(y0, hw.rib_cap_width * MM + 0.5)  # And of its cap
+    y0 = root.t_rib / np.cos(g) + root.to_half(np.array([root.xs, root.z_upper(0.0, root.xs)]))[1] * np.tan(g) + 1.2  # Clear of the root rib, and of the screw's head beside it
+    y0 = max(y0, hw.rib_cap_width * MM + 1.2)  # And of its cap
     slope = (b[0] - a[0]) / (b[1] - a[1])
 
     def aft(y):
