@@ -33,7 +33,7 @@ built-in twist, as `feather.cad.wing.section` and the loft turn it:
   trailing-edge strip's front edge, `constructions._rib_tail_gate`), notched for the caps;
 - the D-box (`Settings.dbox_sheet`, grain spanwise) runs from the leading edge, where the top and bottom sheets
   meet over the leading-edge strip, round the nose to the spar caps' aft edge, top and bottom, developed flat by
-  unfolding its mid-surface (exact on the ruled panels of an untwisted wing), in one length, cut by hand from a sheet as sold,
+  unfolding its mid-surface (`_develop`: true to 0.02% in every direction), in one length, cut by hand from a sheet as sold,
   or, of a longer half, in pieces that end on ribs. At the root the top one has a tongue (`_root_tongue`) that closes the corner over the brace. A D-box sheet or film has no rigid placement: its `placement` is None, and its attribute
   `formed` holds its formed surface's 3-D rows (`formed_shape` makes the CadQuery shape);
 - the leading-edge strip is a square of `Settings.le_strip_area` at the nose inside the D-box, its front face at the
@@ -1534,6 +1534,30 @@ def _unfold(rows):
     return flat
 
 
+def _settle(rows, flat):
+    """The `flat` rows of `_unfold` moved to where the lengths to each point's neighbours, along, across and on both diagonals, come closest to those on the surface's `rows`, each
+    strain squared times its length (Gauss and Newton). Unfolded one triangle after another, a surface that is a little twisted turns on itself: the D-box's sheet of a half in one length
+    would be 6 mm off at its tip; settled, its lengths are true to 0.02%."""
+    from scipy import sparse
+    from scipy.sparse.linalg import spsolve
+
+    x, q = np.concatenate(rows), np.concatenate(flat)
+    k = np.arange(len(x)).reshape(len(rows), -1)
+    i, j = np.concatenate([np.stack([a.ravel(), b.ravel()]) for a, b in ((k[:, :-1], k[:, 1:]), (k[:-1], k[1:]), (k[:-1, :-1], k[1:, 1:]), (k[:-1, 1:], k[1:, :-1]))], axis=1)
+    length = np.linalg.norm(x[i] - x[j], axis=1)
+    weight, n = length**-0.5, np.arange(len(length))
+    for _ in range(20):
+        off = q[i] - q[j]
+        now = np.linalg.norm(off, axis=1)
+        a = off / now[:, None] * weight[:, None]
+        J = sparse.csr_matrix((np.concatenate([a.T.ravel(), -a.T.ravel()]), (np.tile(n, 4), np.concatenate([2 * i, 2 * i + 1, 2 * j, 2 * j + 1]))), shape=(len(n), 2 * len(q)))
+        step = spsolve((J.T @ J + 1e-6 * sparse.eye(2 * len(q))).tocsc(), -J.T @ ((now - length) * weight)).reshape(-1, 2)
+        q = q + step
+        if np.abs(step).max() < 1e-4:
+            break
+    return list(q.reshape(len(rows), -1, 2))
+
+
 def _clip_band(poly, v0, v1):
     """Sutherland-Hodgman: the polygon clipped to v0 <= v <= v1."""
     def clip(p, keep, cross):
@@ -1609,9 +1633,10 @@ def _develop(params, y0, y1, side, kind, tongue=None):
     """A sheet's flat outline (u along the span, v across it, counterclockwise) and its 3-D rows."""
     ys = _sheet_stations(params, y0, y1, tongue=tongue)
     rows, bands = _sheet_rows(params, ys, side, kind, tongue)
-    flat = _unfold(rows)
-    # Turn it so that its leading (dbox) or front (film) edge, row point 0 root to tip, runs along +u
-    e = flat[-1][0] - flat[0][0]
+    flat = _settle(rows, _unfold(rows))
+    # Turn it so that its edge at the spar (a D-box sheet's aft one, a film's front one), root to tip, runs along +u, as the grain does
+    spar = -1 if kind == "dbox" else 0
+    e = flat[-1][spar] - flat[0][spar]
     ang = -np.arctan2(e[1], e[0])
     R = np.array([[np.cos(ang), -np.sin(ang)], [np.sin(ang), np.cos(ang)]])
     flat = [f @ R.T for f in flat]
@@ -1868,7 +1893,7 @@ def _build(params):
                     name=f"dbox_{'top' if side == 'upper' else 'bottom'}_{q}" + (f"_{j}" if n_band > 1 else ""),
                     group="dbox", material="balsa", thickness=sv.dbox_sheet * MM, density=balsa, outline=o,
                     grain=(1.0, 0.0), label=f"D-box {'top' if side == 'upper' else 'bottom'} {q}, y {a:.0f}-{b:.0f} mm, "
-                                            "grain spanwise; u along the leading edge" + ("; its tongue at the root closes the corner over the brace" if side == "upper" and a == 0 else ""),
+                                            "grain along the spar" + ("; its tongue at the root closes the corner over the brace" if side == "upper" and a == 0 else ""),
                     placement=None)
                 part.formed = bands  # 3-D sections of the formed sheet (`formed_shape` lofts them)
                 if a == 0.0:

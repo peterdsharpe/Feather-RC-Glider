@@ -516,10 +516,32 @@ def test_whole_riblets_and_bays():
         assert pieces(bays, n) - pieces(1, 0) == 2 * (bays - 1) + 2 * n * bays
 
 
+@pytest.mark.parametrize("name", ["thin", "A_strip"])
+def test_sheets_patterns_are_true(name):
+    """A D-box sheet's flat pattern has the surface's own size in every direction, its planform's bends and its twist included: the lengths of its edges, across it from corner to corner, and its area,
+    which a pattern sheared out of true has not (one of a half in one length was 0.5% off, and 6 mm at its tip, 2027-01-02). Each sheet is in one length where a sheet as sold is long enough, its grain along the spar."""
+    p = DESIGNS[name]()
+    half = p["span"] / 2 * 1e3
+    for side in ("upper", "lower"):
+        ys = b._sheet_stations(p, 0.0, half)
+        rows, _ = b._sheet_rows(p, ys, side, "dbox")
+        flat = b._settle(rows, b._unfold(rows))
+        for (i, j), (k, m) in (((0, 0), (-1, 0)), ((0, -1), (-1, -1)), ((0, 0), (len(ys) // 2, -1)), ((len(ys) // 2, 0), (-1, -1)), ((0, -1), (len(ys) // 2, 0))):
+            # By the straight lines on the pattern, which are the shortest ways on the surface: no shorter than the chord in space, and of a sheet so little curved along them hardly longer
+            d3, d2 = np.linalg.norm(rows[i][j] - rows[k][m]), np.linalg.norm(flat[i][j] - flat[k][m])
+            assert -0.1 < d2 - d3 < (0.5 if j == m else 3.0), (side, i, j, k, m)
+        quads = [(a[:-1], a[1:], c[1:], c[:-1]) for a, c in zip(rows[:-1], rows[1:])]
+        area = sum(np.linalg.norm(np.cross(s - q, t - r_), axis=1).sum() / 2 for q, r_, s, t in quads)
+        outline, _, _ = b._develop(p, 0.0, half, side, "dbox")
+        assert b._area(outline) == pytest.approx(area, rel=3e-4)
+    sheets = [q for q in b.parts(p) if q.group == "dbox"]
+    assert len(sheets) == 2 * int(np.ceil(half / 900)) and all(np.all(np.ptp(q.outline, axis=0) < [914, 101.6]) and q.grain == (1.0, 0.0) for q in sheets)
+
+
 def test_the_board_is_clear_of_every_rib():
     p = changed()
     low = min(q.outline[:, 1].min() * q.placement[2, 1] for q in b.parts(p) if q.group == "rib")  # (The root's v is z / cos(dihedral))
-    assert low - b.board_z(p) == pytest.approx(b.BOARD_ROOM, abs=0.1)
+    assert low - b.board_z(p) == pytest.approx(b.BOARD_ROOM, abs=0.3)  # (The root's nose, lower, is not cut)
 
 
 @pytest.mark.parametrize("name", ["A_strip", "H_strip", "stock", "changed", "tip"])
