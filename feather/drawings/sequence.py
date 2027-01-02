@@ -901,7 +901,8 @@ def build_sequence(params, perf=None, sheets=None, hands_off=None) -> list:
     out.append(("Gyro", _gyro()))
     out.append(("The cell, in and out", cell_steps(params)))
     out.append(("Balance, then glue the wing's mount", [
-        "Seat the wing on the pylon, where it lies one way only. " + screws_text(params) + f". Snug, and no more: nylon. Pass: a ruler stood on the boom reads {wing_mount.tail_height(params)[1]:.1f} mm, +/-{TAIL_TOLERANCE:g}, to the lower side of the root's trailing edge, and no guide or rod touches the wing.",
+        "Seat the wing on the pylon, where it lies one way only. " + screws_text(params) + ". Snug, and no more: nylon.",
+        f"Check the wing's angle on the boom, {params['wing_twists'][0]:.1f} deg nose up: stand a ruler on the boom at the root's trailing edge. Pass: {wing_mount.tail_height(params)[1]:.1f} mm, +/-{TAIL_TOLERANCE:g}, to its lower side, and no guide or rod touches the wing.",
         f"Hold it and launch it by the wing's mount, thumb and finger on its flat sides under the spar, x {m['hold'][0]:.0f} to {m['hold'][1]:.0f}, between the ridges. Not by the pod, the nose, the trailing edge, the ribs' tails or the film ({_sheet(sheets, 'Detail: wing mount')}).",
         *_marks(params),
         "Put everything on board: rods and guides, the servos centered, the propeller folded, the shell's top on and the hatch shut, the cell against the motor mount.",
