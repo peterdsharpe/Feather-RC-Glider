@@ -401,8 +401,9 @@ def test_the_mount_is_where_a_hand_holds_it(name):
         for side in (1, -1):
             outside = cq.Solid.makeBox(1.0, 1.0, z1 - z0 - 0.2, cq.Vector(x, half + 0.02 if side > 0 else -half - 1.02, z0 + 0.1))
             assert mount.intersect(outside).Volume() < 1e-3 and mount.distance(outside) < 0.05, (x, side)  # Flat, from end to end
-        web = cq.Solid.makeBox(1.0, 2 * half - 0.1, 0.2, cq.Vector(x, 0.05 - half, m["z_web"] - 0.1))
-        assert mount.intersect(web).Volume() > 0.98 * web.Volume(), x  # From wall to wall
+        for z in m["z_web"]:
+            web = cq.Solid.makeBox(1.0, 2 * half - 0.1, 0.2, cq.Vector(x, 0.05 - half, z - 0.1))
+            assert mount.intersect(web).Volume() > 0.98 * web.Volume(), (x, z)  # From wall to wall
     x = (m["x_rear"] + m["x_spar"]) / 2  # A fingertip that reaches 1 mm under the flat's lower edge: under the wing's skin
     st = __import__("feather.cad.builtup", fromlist=["station"]).station(params, half + 3.0)
     assert z1 - 10.5 - 16 < z0 and float(st.to_half(onp.array([[st.xs, st.z_lower(0.0, st.xs)]]))[0, 1]) > z1 + 1.5
