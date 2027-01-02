@@ -81,10 +81,10 @@ def consumables(params) -> list[dict]:
         out += [("heat-activated film adhesive (brush-on)", f"the film's frame, and a thin line on every rib's top cap ({builtup.film_line_mass(params) * 1e3:.2f} g there)" + (" and every bottom rib cap" if kind == "A'" else ""), "30 ml"),
                 ("low-tack tape, 12 mm", "holds sheets, plan and jig", "one roll")]
     if glass:
-        out += [("release film, smooth, 0.05 mm (polypropylene, or as sold for vacuum bags, without holes)", "under the D-box's glass as it is wet out, and on it as it cures; no wax, for film is glued there later", f"{np.ceil(20 * sum(q['area'] for q in glass)) / 10:.1f} m^2"),
+        out += [("release film, smooth, 0.05 mm (polypropylene, or as sold for vacuum bags, without holes)", "under the D-box's glass as it is wet out, and on it as it cures, and on the frame under the top sheet; no wax, for film is glued there later", f"{np.ceil(60 * sum(q['area'] for q in glass)) / 10:.1f} m^2"),
                 ("paper towels, a foam roller, gloves", "the D-box's glass: rolled and blotted to its weight", "a roll, 2, a box")]
     if skin is not None or not built_up or glass:
-        out.append(("laminating epoxy, thin, slow", "the skins' layups, the tail's straps: no more than 0.8 g to each g of cloth" + (f"; the D-box's glass: {hw.dbox_ply_areal_density / hw.skin_cloths['glass'][0] - 1:.1f} g stays to each g" if glass else ""), f"{30 + 10 * np.ceil(sum(q['resin'] for q in glass) / 5):.0f} g mixed"))
+        out.append(("laminating epoxy, thin, slow", "the skins' layups, the tail's straps: no more than 0.8 g to each g of cloth" + (f"; the D-box's glass: {hw.dbox_ply_areal_density / hw.skin_cloths['glass'][0] - 1:.1f} g stays to each g" if glass else ""), f"{30 + 10 * np.ceil(2 * sum(q['resin'] for q in glass) / 10):.0f} g mixed"))
         out.append(("Mylar release sheet, 0.1-0.2 mm", "under and over the layups; wiped with release wax", "0.5 m^2"))
         out.append(("release wax", "the Mylar sheets of the layups", "a little"))
     if ribbed:
