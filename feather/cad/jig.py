@@ -3,55 +3,46 @@ The building jig of Feather's wing: printed parts and a full-size board plan tha
 model puts it, with no play and no forcing (Peter: the jig is "crucial"; 1-2 deg of build twist is
 unacceptable, aim at 0.25 deg).
 
-The ribbed wings (A, A', H) are built on a flat building board, one half at a time, as in free-flight practice:
-every rib's tail stands on two jig tabs (`feather.cad.builtup`: the tabs' bottoms on the plane z = `board_z` of the
-wing half's frame), and the nose lies in a cradle that stands on the same board. On A and A' the D-box, whose closed
-box alone holds the washout, is closed in the jig: its bottom sheet first, in the cradle, then what is inside, then its
+The ribbed wings (A, A', H) are built on a flat building board, one half at a time, as in free-flight practice. Each rib's tail has its bottom cap
+on before it goes in, in one length from the nose to the trailing-edge strip, and lies on that in two printed seats, one behind the spar and one just
+ahead of the trailing-edge strip (`seats`): as far apart as the tail is long, so that they set its angle as closely as can be, and nothing of the rib is cut off later.
+On A and A' the D-box, whose closed box alone holds the washout, is closed in the jig: its bottom sheet first, in the cradle, then what is inside, then its
 top sheet, pressed down into the cradle. Everything lifts straight up:
 
 - cradle (`jig_cradle`, A, A'): a printed trough whose top is the outer lower surface, from a shelf at the leading
-  edge's height (to tape the sheet's front edge to) to the spar caps' aft edge, ruled between ribs, in keyed pieces;
-- comb rails (`jig_rail`): printed strips taped to the board over the plan, under the tails' front and rear tabs,
-  with a pocket for each tab, as long as the tab and as wide as the rib sheet plus a fit allowance, through to
-  the board. They hold each rib at its station (y), its chordwise place (x) and upright. The root rib stands in
-  the plane of symmetry, canted by the dihedral: its pockets lean as it does and are open inboard, as a leaning tab
-  cannot lift out of a closed one.
-- root fence (`jig_root_fence`): a wedge taped down inboard of the root rib, its face the plane of symmetry: it
-  sets the root rib's cant, holds its tabs in their open pockets, and stops every member's root end. It comes away first.
+  edge's height (to tape the sheet's front edge to) to the spar caps' aft edge, ruled between ribs, in keyed pieces; behind it, in the same print,
+  a flat ledge on which each rib has its front seat. On H, whose nose lies in foam, the ledge is a rail of its own (`jig_rail`);
 - rest (`jig_rest`) under the trailing-edge strip, whose top is at the height of the strip at every rib, ruled
-  between ribs, with a lip behind it, and slots that clear the ribs. Where it would run into a rail (near the tip, at
-  short chords), it stops: the ribs alone hold the strip there.
-- web squares (`jig_web_square`): blocks that stand on the front rail, with a vertical face to hold a web piece plumb
+  between ribs, with a lip behind it, pockets for the strip's splices and the ribs' ends, and each rib's rear seat;
+- a seat: a floor of the shape of the bottom cap's outer face, `SEAT` long, and at its end toward the other seat, clear of the gussets, a cheek on either side, as far apart as the rib
+  sheet is thick and a fit allowance (`FIT`), which holds the rib at its station (y) and upright. The rest shows light under a cap that does not lie on it.
+  Along the chord the rib is held by what it is glued to: its notch by the spar cap, its end by the trailing-edge strip. The root rib stands in
+  the plane of symmetry, canted by the dihedral: its seats lean as it does and are open inboard;
+- root fence (`jig_root_fence`): a wedge taped down inboard of the root rib, its face the plane of symmetry: it
+  sets the root rib's cant, holds it in its open seats, and stops every member's root end. It comes away first;
+- web squares (`jig_web_square`): blocks that stand on the cradle's ledge, with a vertical face to hold a web piece plumb
   on the bottom cap while its glue sets;
-- incidence gauges (`jig_incidence_gauge`), one per rib: a plate that stands beside the rib's tail, its front foot on
-  the front rail and its aft foot on the board, its top edge the rib's lower edge as the model has it. Any error in the
-  rib's angle opens a wedge of light between them: 0.25 deg over the gauge's length (most of the tail) is 0.11 mm at a
-  48 mm tip chord and 0.7 mm at a 240 mm root, which shows against a lamp. The bottom rib caps, glued on off the jig, are
-  checked on them too.
 - nose gauges (`jig_nose_gauge`, A, A'), one per rib: a plate with a slot of the outer section's shape, `NOSE_REACH` back from the
   leading edge, square to the chord: the nose is sanded until the slot goes on with no light round it. Small notches in its
   front edge count its rib, one more than its number. It is turned over for the left half;
-- a bevel guide (`jig_bevel_guide`): a block whose face leans back by the dihedral, sandpaper on it, pushed along the table against an edge of a root rib that lies there: all of
-  the root rib's edges, its tabs' feet too, are sanded to the wing's surface, which leans by that against the rib;
-- a fit coupon (`jig_fit_coupon`): pockets at the rib sheet's thickness plus 0 to 0.2 mm, to choose the fit
-  allowance on Peter's printer and sheet before printing the rails (`FIT`).
+- a bevel guide (`jig_bevel_guide`): a block whose face leans back by the dihedral, sandpaper on it, pushed along the table against an edge of a root rib that lies there: both of
+  the root rib's long edges are sanded to the wing's surface, which leans by that against the rib;
+- a fit coupon (`jig_fit_coupon`): slots at the rib sheet's thickness plus 0 to 0.2 mm, to choose the fit
+  allowance on Peter's printer and sheet before printing the jig (`FIT`).
 
 The foam wings and H's nose (H, B', B) lie in cradles (`jig_cradle`): the lower offcuts of their hot-wire blocks,
 whose flat bottoms are the half's datum plane z = `datum_z` (the blocks must be cut with their bottoms on it).
 
-The ribbed halves are joined standing on their tabs, which come off only after: the two root ribs' tabs side by side in
-the pockets of one joining stand (`jig_joining_root`) and each half's outermost rib that a printed stand can reach on its
-tip stand (`jig_tip_stand`), whose top is the half's datum plane there, at the dihedral, under both tabs: a gap under one
-of the four would show a twist. The foam wings, which have no tabs, are joined in their cradles on V-blocks
+The ribbed halves are joined standing in seats of the same kind: the two root ribs side by side in
+the joining stand (`jig_joining_root`) and each half's outermost rib that a printed stand can reach in its
+tip stand (`jig_tip_stand`), at the dihedral: a gap under one end of a rib
+would show a twist. The foam wings are joined in their cradles on V-blocks
 (`jig_joining_v`, front and rear), whose two top faces are the halves' datum planes at the dihedral, meeting in the plane
 of symmetry, and tip stands farther out.
 
 Every part's group starts "jig_": tooling, not part of the airplane (no mass in it, not in the assembly). Parts in
 the wing half's frame (mm), as `feather.cad.wing`; `parts(params)` returns them, `write_board_plan` writes the plan
 as a PDF tiled on letter paper. Numbers marked "judged" are ours (the model is silent on the jig).
-
-Until lane cad-builtup's `feather.cad.builtup` lands, ribs are synthesized from `feather.cad.wing.section` by the
-rules its brief documents (`rib_stations`, `board_z`), with tabs by `_TAB_AT` (`rib_tabs`).
 """
 
 from dataclasses import dataclass, replace
@@ -71,27 +62,27 @@ MM = 1e3
 # The printer (judged: Peter's printer's bed is not on record; a common 220 x 220 x 250 mm bed)
 BED = (220.0, 220.0, 250.0)
 BED_MARGIN = 5.0  # Kept clear round a part on the bed (judged)
-FIT = 0.10  # [mm] A rail's pocket over the rib sheet's thickness, for LW-PLA (judged; check with the fit coupon)
-FIT_LENGTH = FIT  # [mm] A pocket over the tab's length: as little play as across it (a short tab rocks in it)
+FIT = 0.10  # [mm] Between a seat's cheeks, over the rib sheet's thickness, for LW-PLA (judged; check with the fit coupon)
 CLEAR = 1.0  # [mm] Between a jig part and a part it does not locate (judged)
 KEY_CLEARANCE = 0.15  # [mm] Each side of a dovetail key in its socket (judged, LW-PLA)
 LW_PLA_INFILL = 1.0  # Rails print solid: thin walls (judged)
-_TAB_LENGTH = 10.0  # [mm] Chordwise, of a synthesized tab (judged; cad-builtup's own tabs replace these)
-_TAB_AT = dict(A=(0.18, 0.78), H=(1 / 3, 0.8))  # Synthesized tabs' centers: of the chord (A, A'), of the aft section (H)
-RAIL_WALL = 3.0  # [mm] Round a tab's pocket (judged)
-RAIL_HEIGHT_MAX = 6.0  # [mm] Of a rail; less where a rib's lower edge comes closer to the board (judged)
+SEAT = 10.0  # [mm] Of a seat, along the chord (judged); less under a short tail, `SEAT_SHARE` of it at most
+SEAT_SHARE = 0.2
+SEAT_OFF = 2.0  # [mm] From a seat to the joints at either end of the rib's tail (judged: clear of their glue)
+CHEEK = (3.0, 3.0)  # [mm] Thick, and high over a seat's floor (judged), but under the rib's top edge by `CHEEK_UNDER`
+CHEEK_SHARE = 0.4  # Of a seat's length (judged)
+CHEEK_UNDER = 0.5  # [mm] (judged: clear of the top cap's glue)
+LEDGE = 1.0  # [mm] The ledge behind the cradle, under the lowest of a seat's floor (judged)
 REST_WIDTH = 8.0  # [mm] Of a rest, chordwise (judged)
 LIP = 1.0  # [mm] Height of a rest's lips at most (judged)
 SPLICE_ROOM = 1.0  # [mm] Under a splice of the trailing-edge strip in its pocket in the rest: a slip of foam tape and film (`hardware`'s 1 mm tape; judged)
 TICK = (0.6, 0.5)  # [mm] Wide and deep: the notches in the cradle's shelf at the riblets (judged: a pencil's point drops in)
-GAUGE_THICKNESS = 2.0  # [mm] Of an incidence gauge's plate (judged)
-GAUGE_FOOT = 8.0  # [mm] Of an incidence gauge's feet on the board, ahead of and behind the rails (judged)
+GAUGE_THICKNESS = 2.0  # [mm] Of a nose gauge's plate (judged)
 NOSE_REACH = 8.0  # [mm] Of a nose gauge's slot behind the leading edge (judged: past the round, onto both surfaces)
 NOSE_WALL = 6.0  # [mm] Of a nose gauge round its slot (judged)
 CRADLE_INFILL = 0.25  # Of a printed cradle, its walls and skins included (judged: 3 walls, 15% infill)
 FENCE_DEPTH = 25.0  # [mm] Along the span, of the root fence (judged)
 FENCE_OVER = 3.0  # [mm] Of the root fence above the root section (judged)
-POCKET_DEPTH = 3.0  # [mm] Of the joining stand's pockets, and height of the tip stands' lips (judged)
 JOIN_FOOT = 20.0  # [mm] Either side of a joining part's middle along the span, its foot (judged)
 CRADLE_FLOOR = 10.0  # [mm] Foam under a cradle's lowest point (judged)
 CRADLE_MARGIN = 15.0  # [mm] Of a cradle ahead of the leading edge and behind the trailing edge (judged)
@@ -166,50 +157,34 @@ def rib_x_range(params, y) -> tuple:
     return float(x[0]), float(x[-1])
 
 
-def tail_x_range(params, y) -> tuple:
-    """Chordwise ends [mm] of the rib's tail at y, behind the spar caps, to the trailing edge."""
-    return (float(geo.spar_x(params, y / half_span(params)) * MM + spar_member_width(params, y) / 2),
-            float(outer_section(params, y)[0][-1]))
-
-
 def lower_edge(params, y, x) -> np.ndarray:
     """z [mm] of the outer lower surface at span y and chordwise x [mm]."""
     xs, _, zl = outer_section(params, y)
     return np.interp(x, xs, zl)
 
 
-def rib_tabs(params) -> list:
-    """
-    For each rib, root to tip, the chordwise extents [mm] ((x0, x1), (x0, x1)) of its front and rear jig tab
-    (`builtup.tabs`; until it lands, `_TAB_LENGTH` long, centered at `_TAB_AT` of the rib).
-    """
-    b = _builtup()
-    if b is not None and hasattr(b, "tabs"):  # Dicts of rib (piece), y, x0, x1: grouped by station, front first
-        ys = rib_stations(params)
-        out = [[] for _ in ys]
-        for tab in b.tabs(params):
-            out[int(np.argmin(np.abs(ys - float(tab["y"]))))].append((float(tab["x0"]), float(tab["x1"])))
-        if any(len(rib) != 2 for rib in out):
-            raise ValueError("The jig holds ribs by two tabs each: builtup.tabs gives " + str([len(r) for r in out]))
-        return [tuple(sorted(rib)) for rib in out]
-    at = _TAB_AT["H" if params["wing_construction"] == "H" else "A"]
+def rib_under(params, i) -> np.ndarray:
+    """(x, z) [mm], front to back, of the outer face of rib i's bottom cap behind the spar: what its tail lies on in the jig."""
+    r = _builtup()._build(params)["extra"]["ribs"][i]
+    _, (seg, _, _) = _builtup()._carbon(r)[1]
+    return r["station"].to_half(seg[seg[:, 0] >= r["station"].x_cap_aft - 1e-6])
+
+
+def seats(params) -> list:
+    """For each rib, root to tip, the chordwise extents [mm] ((x0, x1), (x0, x1)) of its front and its rear seat."""
     out = []
-    for y in rib_stations(params):
-        x0, x1 = rib_x_range(params, y)
-        out.append(tuple((x0 + f * (x1 - x0) - _TAB_LENGTH / 2, x0 + f * (x1 - x0) + _TAB_LENGTH / 2) for f in at))
+    for r in _builtup()._build(params)["extra"]["ribs"]:
+        st = r["station"]
+        x0 = max(float(st.to_half(np.array([st.x_cap_aft, 0.0]))[0]), float(r["pieces"]["tail"][:, 0].min())) + SEAT_OFF
+        x1 = float(st.to_half(np.array([st.x_te, 0.0]))[0]) - SEAT_OFF
+        long = min(SEAT, SEAT_SHARE * (x1 - x0))
+        out.append(((x0, x0 + long), (x1 - long, x1)))
     return out
 
 
 def board_z(params) -> float:
-    """
-    The building board's plane [mm, wing half's frame] on which every rib's tabs stand (`builtup.board_z`; until
-    it lands, its rule: the lowest point of any rib's lower edge, less `Settings.rib_tab_height`).
-    """
-    b = _builtup()
-    if b is not None and hasattr(b, "board_z"):
-        return float(b.board_z(params))
-    low = min(float(lower_edge(params, y, np.linspace(*rib_x_range(params, y), 200)).min()) for y in rib_stations(params))
-    return low - settings(params).rib_tab_height * MM
+    """The building board's plane [mm, wing half's frame] (`builtup.board_z`)."""
+    return float(_builtup().board_z(params))
 
 
 def datum_z(params) -> float:
@@ -223,12 +198,13 @@ def datum_z(params) -> float:
 def rib_plane(params, i) -> tuple:
     """
     The rib's middle plane y = y0 + z tan(cant) [mm]: (y0, tan(cant)). Every rib stands upright at its station but
-    the root rib, which lies in the plane of symmetry (canted by the dihedral), its inboard face on it.
+    the root rib, which lies in the plane of symmetry (canted by the dihedral), its inboard face on it, and the tip's, whose outboard face is the tip.
     """
     if i == 0:
         t = np.radians(dihedral(params))
         return rib_sheet(params) / 2 / np.cos(t), float(np.tan(t))
-    return float(rib_stations(params)[i]), 0.0
+    y = rib_stations(params)
+    return float(y[i]) - (rib_sheet(params) / 2 if i == len(y) - 1 else 0.0), 0.0
 
 
 def rib_y_at(params, i, z) -> float:
@@ -274,6 +250,12 @@ def _slot(y0, cant, z_lo, z_hi, width, x0, x1) -> cq.Solid:
     yl, yh = y0 + z_lo * cant, y0 + z_hi * cant
     pts = [(x0, yl - width / 2, z_lo), (x0, yl + width / 2, z_lo), (x0, yh + width / 2, z_hi), (x0, yh - width / 2, z_hi)]
     return _prism(pts, (x1 - x0, 0, 0))
+
+
+def _leaning(points, y0, cant, width) -> cq.Solid:
+    """A plate `width` thick whose middle plane is a rib's, y = y0 + z cant, its outline `points` [(x, z)]."""
+    p = np.asarray(points, dtype=float)
+    return _loft([np.column_stack([p[:, 0], y0 + p[:, 1] * cant + side * width / 2, p[:, 1]]) for side in (-1, 1)])
 
 
 def _cut(solid, cutters):
@@ -352,6 +334,7 @@ class Strip:
     y: np.ndarray  # Stations, root to tip [mm]
     sections: list  # Each an (N, 2) polygon of (x, z) at its station, counterclockwise, the same N
     slots: list  # Cutters
+    seats: tuple = ()  # Added after them
 
     def x_center(self, y):
         mid = [(s[:, 0].min() + s[:, 0].max()) / 2 for s in self.sections]
@@ -366,7 +349,8 @@ class Strip:
 
     def solid(self):
         body = _loft([np.column_stack([s[:, 0], np.full(len(s), y), s[:, 1]]) for y, s in zip(self.y, self.sections)])
-        return _cut(body, self.slots)
+        body = _cut(body, self.slots)
+        return body.fuse(*self.seats).clean() if self.seats else body
 
 
 def _split_points(strip: Strip, keep_clear: np.ndarray, clear: float):
@@ -436,78 +420,48 @@ def _root_cutter(params) -> cq.Solid:
     return _slot(y0 - rib_sheet(params) / 2 + 0.1 - wide / 2, cant, zb - 1, zb + 100, wide, -100.0, 1000.0)
 
 
-def _rails(params) -> list:
-    """
-    The front and rear comb rails as `Strip`s: `RAIL_WALL` round each tab's pocket, the walls between the two rails
-    thinned where the tabs come close (short aft sections near the tip) to leave `CLEAR` between the rails; as high
-    as `RAIL_HEIGHT_MAX`, less where a rib's lower edge comes within 3 mm of it.
-    """
-    ys = rib_stations(params)
-    tabs = np.array(rib_tabs(params), dtype=float)  # (rib, front/rear, start/end)
-    zb = board_z(params)
-    t = rib_sheet(params)
-    y = np.concatenate([[min(0.0, rib_y_at(params, 0, zb)) - RAIL_WALL - t], ys, [ys[-1] + RAIL_WALL + t]])
-
-    def along(v):  # At the rails' stations: the ribs', and extrapolated past the ends
-        v = np.asarray(v, dtype=float)
-        return np.concatenate([[v[0] + (v[1] - v[0]) / (ys[1] - ys[0]) * (y[0] - ys[0])], v,
-                               [v[-1] + (v[-1] - v[-2]) / (ys[-1] - ys[-2]) * (y[-1] - ys[-1])]])
-
-    pockets = [(along(tabs[:, k, 0] - FIT_LENGTH / 2), along(tabs[:, k, 1] + FIT_LENGTH / 2)) for k in (0, 1)]
-    between = pockets[1][0] - pockets[0][1]
-    inner = np.minimum(RAIL_WALL, (between - CLEAR) / 2)
-    if inner.min() < 1.0:
-        raise ValueError(f"The jig tabs are {between.min():.1f} mm apart: too close for two rails' walls")
-    edges = [(pockets[0][0] - RAIL_WALL, pockets[0][1] + inner), (pockets[1][0] - inner, pockets[1][1] + RAIL_WALL)]
-    rails = []
-    for k, name in enumerate(("front", "rear")):
-        lo, hi = edges[k]
-        gap = min(float(lower_edge(params, yi, np.linspace(a, b, 30)).min()) - zb for yi, a, b in zip(ys, lo[1:-1], hi[1:-1]))
-        height = min(RAIL_HEIGHT_MAX, gap - 3.0)
-        if height < 2.0:
-            raise ValueError(f"The {name} rail has {gap:.1f} mm under the ribs: lengthen the jig tabs")
-        sections = [np.array([(a, zb), (b, zb), (b, zb + height), (a, zb + height)]) for a, b in zip(lo, hi)]
-        slots = []
-        for i in range(len(ys)):
-            y0, cant = rib_plane(params, i)
-            x0, x1 = tabs[i, k]
-            slots.append(_slot(y0, cant, zb - 1, zb + height + 1, t + FIT, x0 - FIT_LENGTH / 2, x1 + FIT_LENGTH / 2))
-        slots.append(_root_cutter(params))
-        rails.append(Strip(f"jig_rail_{name}", y, sections, slots))
-    return rails
+def _under(params, i, x0, x1) -> np.ndarray:
+    """`rib_under` from x0 to x1 [mm], its ends between its points."""
+    line = rib_under(params, i)
+    x = np.r_[x0, line[(line[:, 0] > x0 + 0.05) & (line[:, 0] < x1 - 0.05), 0], x1]
+    return np.column_stack([x, np.interp(x, *line.T)])
 
 
-def _rest(params, name, y, sections, rails):
-    """A rest along the ribs from the root, as far out as it stays `CLEAR` from both rails; slots clear the ribs."""
-    zb = board_z(params)
-    ys = rib_stations(params)
-    ext_rails = [np.column_stack([np.interp(ys, r.y, r.x_extent()[:, 0]), np.interp(ys, r.y, r.x_extent()[:, 1])])
-                 for r in rails]
-    keep = 0
-    for i in range(len(ys)):
-        lo, hi = sections[i][:, 0].min(), sections[i][:, 0].max()
-        if any(not (hi + CLEAR <= e[i, 0] or lo - CLEAR >= e[i, 1]) for e in ext_rails):
-            break
-        keep = i + 1
-    if keep < 2:
-        return None
-    t = rib_sheet(params)
-    y_root = min(0.0, rib_y_at(params, 0, zb)) - 2 * t
-    y = np.concatenate([[y_root], ys[:keep]])
-    sections = [sections[0]] + list(sections[:keep])
-    slots = []
-    for i in range(keep):
-        y0, cant = rib_plane(params, i)
-        lo, hi = sections[i + 1][:, 0].min(), sections[i + 1][:, 0].max()
-        slots.append(_slot(y0, cant, zb - 1, zb + 1000, t + 2 * CLEAR, lo - 1, hi + 1))
-    # Each slot stops below the rib's lower edge: the rest's floor under it stays whole
-    floor = []
-    for i in range(keep):
-        lo, hi = sections[i + 1][:, 0].min(), sections[i + 1][:, 0].max()
-        floor.append(float(lower_edge(params, ys[i], np.linspace(lo, hi, 20)).min()) - CLEAR)
-    slots = [s.cut(_prism([(-1e3, -1e4, zb - 2), (2e3, -1e4, zb - 2), (2e3, 1e4, zb - 2), (-1e3, 1e4, zb - 2)],
-                          (0, 0, max(f - zb, 1.5) + 2))) for s, f in zip(slots, floor)]
-    return Strip(name, y, sections, slots + [_root_cutter(params)])
+def _cheeks(params, i, x0, x1) -> tuple:
+    """Of rib i's seat from x0 to x1 [mm]: where along the chord its cheeks stand, and how high over its floor."""
+    st = _builtup()._build(params)["extra"]["ribs"][i]["station"]
+    if x0 < (seats(params)[i][0][0] + seats(params)[i][1][0]) / 2:  # The front one
+        behind = float(st.to_half(np.array([st.x_cap_aft + _builtup().TAIL_GUSSET, 0.0]))[0])
+        a, b = min(max(x1 - CHEEK_SHARE * (x1 - x0), behind), x1 - 1.5), x1
+    else:
+        ahead = float(st.to_half(np.array([st.x_te - _builtup().CORNER, 0.0]))[0])
+        a, b = x0, max(min(x0 + CHEEK_SHARE * (x1 - x0), ahead), x0 + 1.5)
+    x = _builtup()._unturn(_under(params, i, a, b), st.t, st.x_spar, st.xs)[:, 0]
+    return a, b, max(min(CHEEK[1], float(np.min(st.z_upper(0.0, x) - st.z_lower(0.0, x))) - CHEEK_UNDER), 0.2)
+
+
+def _seat_room(params, i, x0, x1) -> cq.Solid:
+    """A cutter for what stands in rib i's seat from x0 to x1 [mm]: the rib, its bottom cap's outer face below, `FIT` across it."""
+    y0, lean = rib_plane(params, i)
+    line = _under(params, i, x0 - 1, x1 + 1)
+    return _leaning([*line, (x1 + 1, line[:, 1].max() + 50), (x0 - 1, line[:, 1].max() + 50)], y0, lean, rib_sheet(params) + FIT)
+
+
+def _seat(params, i, x0, x1) -> cq.Solid:
+    """Rib i's seat from x0 to x1 [mm], on the board."""
+    zb, (y0, cant) = board_z(params), rib_plane(params, i)
+    a, b, high = _cheeks(params, i, x0, x1)
+    wide = rib_sheet(params) + FIT + 2 * CHEEK[0]
+    line, held = _under(params, i, x0, x1), _under(params, i, a, b)
+    out = _leaning([(x0, zb), (x1, zb), *line[::-1]], y0, cant, wide)
+    out = out.fuse(_leaning([(a, zb), (b, zb), *(held + [0.0, high])[::-1]], y0, cant, wide)).cut(_seat_room(params, i, x0, x1))
+    return out.cut(_root_cutter(params)) if i == 0 else out
+
+
+def _ledge(params) -> tuple:
+    """(y, x, z) [mm] of the ledge behind the spar, along the ribs' front seats: its aft edge and its top, at each rib."""
+    ends = np.array([(front[1], float(_under(params, i, *front)[:, 1].min()) - LEDGE) for i, (front, _) in enumerate(seats(params))])
+    return rib_stations(params), ends[:, 0], ends[:, 1]
 
 
 def _lipped(x_center, z_bottom, z_top, half_width, lip_front, lip_back, lip):
@@ -526,9 +480,9 @@ def _lipped(x_center, z_bottom, z_top, half_width, lip_front, lip_back, lip):
     return np.array(pts)
 
 
-def _rests(params, rails) -> list:
-    """The rest of the trailing-edge strip, as a list of `Strip`s: none where it has no room beside the rear rail."""
-    zb = board_z(params)
+def _rest(params) -> Strip:
+    """The rest of the trailing-edge strip, with the ribs' rear seats."""
+    zb, t = board_z(params), rib_sheet(params)
     ys = rib_stations(params)
     te = hw.cap_stocks[settings(params).te_strip]
     tw, th = te["width"] * MM, te["height"] * MM
@@ -537,85 +491,52 @@ def _rests(params, rails) -> list:
         st = _builtup().station(params, float(y))
         xc, zc = (float(q) for q in st.to_half(st.te_strip()[0][None])[0])
         secs.append(_lipped(xc, zb, zc - th / 2, REST_WIDTH / 2, None, tw / 2 + 0.1, min(LIP, th + 0.5)))
-    rest = _rest(params, "jig_rest_te", ys, secs, rails)
-    if rest is None:
-        return []
-    # The rest holds the strip, and with it the ribs' tails, while the splices and the bottom rib caps go on under it: under each rib a pocket for the splice there and for the rib's end, as deep as that is
+    y = np.r_[min(0.0, rib_y_at(params, 0, zb)) - 2 * t, ys]
+    rest = Strip("jig_rest_te", y, [secs[0], *secs], [])
+    # Under each rib a pocket, for the splice there and for the rib's end, as deep as that is
     arms = {s["rib"]: s["arm"] for s in _builtup().te_splices(params)}
     for i in range(len(rest.y) - 1):
-        half, top = arms.get(i, rib_sheet(params)) + CLEAR, zb + 1000
+        half, top = arms.get(i, t) + CLEAR, zb + 1000
         lo, hi = float(rest.x_extent()[:, 0].min()) - 1, float(rest.x_extent()[:, 1].max()) + 1
         st = _builtup().station(params, float(ys[i]))
         x = np.linspace(float(np.interp(ys[i], rest.y, rest.x_extent()[:, 0])), float(st.to_half(np.array([[st.x_te, 0.0]]))[0, 0]), 9)
         under = float(lower_edge(params, ys[i], x).min()) - CLEAR  # The rib's end ahead of the strip, which an open bottom's ribs have deeper
         floor = [(y, min(under, float(np.interp(y, rest.y, [np.sort(q[:, 1])[2] for q in rest.sections])) - th - SPLICE_ROOM)) for y in (ys[i] - half, ys[i], ys[i] + half)]
+        if i == 0:  # It leans
+            floor[0] = (rest.y[0] - 1, floor[0][1])
         rest.slots.append(_prism([(lo, y, z) for y, z in floor] + [(lo, floor[-1][0], top), (lo, floor[0][0], top)], (hi - lo, 0, 0)))
-    return [rest]
+    rest.slots.append(_root_cutter(params))
+    rest.seats = tuple(_seat(params, i, *rear) for i, (_, rear) in enumerate(seats(params)))
+    return rest
 
 
-def _cradle(params, rails) -> Strip:
+def _rail(params) -> Strip:
+    """The ledge of H, a strip of its own behind the spar, with the ribs' front seats."""
+    zb, (y, aft, top) = board_z(params), _ledge(params)
+    t = rib_sheet(params)
+    front = np.array([a - 1 for (a, _), _ in seats(params)])
+    sections = [np.array([(a, zb), (b, zb), (b, z), (a, z)]) for a, b, z in zip(front, aft, top)]
+    return Strip("jig_rail", np.r_[min(0.0, rib_y_at(params, 0, zb)) - 2 * t, y], [sections[0], *sections], [_root_cutter(params)],
+                 tuple(_seat(params, i, *near) for i, (near, _) in enumerate(seats(params))))
+
+
+def _cradle(params) -> Strip:
     """The D-box's cradle (A, A'): `_cradle_sections`' at the root, the ribs and the planform's breaks, cut at the root by
-    the plane of symmetry; across its shelf, which the sheets leave open, a notch at each riblet (`TICK`)."""
+    the plane of symmetry; across its shelf, which the sheets leave open, a notch at each riblet (`TICK`); on its ledge the ribs' front seats."""
     ys = np.unique(np.round(np.r_[rib_stations(params), geo.wing_breaks(params) * half_span(params)], 6))  # (A break at a rib once)
-    sections = [_cradle_section(params, y, rails) for y in ys]
+    sections = [_cradle_section(params, y) for y in ys]
     sections[0] = sections[0] + (sections[0] - sections[1]) * 10.0 / (ys[1] - ys[0])  # Straight on past the plane of symmetry, with no bend where the cut is
     strip = Strip("jig_cradle", np.r_[ys[0] - 10.0, ys[1:]], sections, [_root_cutter(params)])
     for y in _builtup().riblet_stations(params):
         x, z = (float(np.interp(y, strip.y, [s[-1, k] for s in strip.sections])) for k in (0, 1))  # The shelf's front edge
         strip.slots.append(cq.Solid.makeBox(CRADLE_MARGIN + 0.5, TICK[0], 20.0, cq.Vector(x - 1, y - TICK[0] / 2, z - TICK[1])))
+    strip.seats = tuple(_seat(params, i, *front) for i, (front, _) in enumerate(seats(params)))
     return strip
 
 
-def _gauge_range(params, i, rails) -> tuple:
-    """x [mm] from which to which rib i's incidence gauge meets the rib's lower edge."""
-    y = float(rib_stations(params)[i])
-    x0, x1 = tail_x_range(params, y)
-    x1 -= hw.cap_stocks[settings(params).te_strip]["width"] * MM + 1.0  # Ahead of the TE strip's seat
-    xa = min(float(np.interp(y, r.y, r.x_extent()[:, 0])) for r in rails) + 0.5  # Its front end, on the front rail
-    return max(x0 + 1.5, xa), x1  # Clear of the bottom cap and its notch in the rib
-
-
 def twist_light(params, angle=TWIST[0]) -> list:
-    """[(on its gauge, between its two tabs' middles)] of each rib [mm]: how far a turn by `angle` [deg] opens the one end."""
-    rails = _rails(params)
-    turn = np.tan(np.radians(angle))
-    return [(turn * float(np.diff(_gauge_range(params, i, rails))[0]), turn * (sum(tabs[1]) - sum(tabs[0])) / 2) for i, tabs in enumerate(rib_tabs(params))]
-
-
-def _incidence_gauge(params, i, rails) -> cq.Solid:
-    """The plate that checks rib i's angle on the board: its top edge the rib's lower edge, notched over the rails."""
-    zb = board_z(params)
-    y = float(rib_stations(params)[i])
-    ext = [(float(np.interp(y, r.y, r.x_extent()[:, 0])) - CLEAR, float(np.interp(y, r.y, r.x_extent()[:, 1])) + CLEAR,
-            float(r.top(y)) + CLEAR) for r in rails]
-    x0, x1 = _gauge_range(params, i, rails)
-    xa = min(e[0] for e in ext) + CLEAR + 0.5  # Its front end, on the front rail
-    x = np.linspace(x0, x1, 120)
-    z = lower_edge(params, y, x)
-    xb = max(x1, max(e[1] for e in ext)) + GAUGE_FOOT
-    # The nose's cradle covers the board ahead of the front rail: the gauge's front foot stands on the rail's top
-    # (printed flat, as the board's datum less the rail's height), its aft foot on the board
-    front = ext.pop(int(np.argmin([e[0] for e in ext])))
-    bottom = [(xa, front[2] - CLEAR), (front[1], front[2] - CLEAR), (front[1], zb)]
-    top = [(xb, z[-1])] + list(zip(x[::-1], z[::-1])) + [(xa, z[0])]
-    merged = []  # Notches that touch become one
-    for lo, hi, h in sorted(ext):
-        if merged and lo <= merged[-1][1]:
-            merged[-1] = (merged[-1][0], max(hi, merged[-1][1]), max(h, merged[-1][2]))
-        else:
-            merged.append((lo, hi, h))
-    for lo, hi, h in merged:
-        if lo <= bottom[-1][0] + 1e-9:  # Overlaps the front foot on the rail: rise from it
-            bottom = bottom[:-1] if bottom[-1][1] == zb and len(bottom) > 1 else bottom
-            bottom += [(bottom[-1][0], h), (hi, h), (hi, zb)]
-        else:
-            bottom += [(lo, zb), (lo, h), (hi, h), (hi, zb)]
-    bottom += [(xb, zb)]
-    pts = bottom + top
-    # Beside the rib's outboard face, parallel to it (the root rib's is canted: so is its gauge)
-    y0, cant = rib_plane(params, i)
-    off = rib_sheet(params) / 2 + 0.2
-    return _prism([(p[0], y0 + p[1] * cant + off, p[1]) for p in pts], (0, GAUGE_THICKNESS, 0))
+    """Of each rib, how far [mm] a turn by `angle` [deg] lifts the one end of its tail off its seat."""
+    return [float(np.tan(np.radians(angle))) * (sum(rear) - sum(front)) / 2 for front, rear in seats(params)]
 
 
 def _nose_gauge(params, i) -> cq.Solid:
@@ -648,27 +569,21 @@ def nose_drill(params) -> float:
     return float(np.floor(20 * min(nose_radius(params, y) for y in rib_stations(params)) + 0.05) / 10)
 
 
-def gauge_lay(params, i) -> np.ndarray:
-    """The turn that lays rib i's incidence gauge on its face on the bed."""
-    return _rx(-(np.pi / 2 - np.arctan(rib_plane(params, i)[1])))
-
-
 def _strips(params) -> list:
-    """The jig's strips on the board: the rails, the D-box's cradle (A, A') and the trailing-edge strip's rest."""
-    rails = _rails(params)
-    return rails + ([_cradle(params, rails)] if params["wing_construction"] in con._BUILT_UP else []) + _rests(params, rails)
+    """The jig's strips on the board: the D-box's cradle (A, A') or the rail (H), and the trailing-edge strip's rest."""
+    return [_cradle(params) if params["wing_construction"] in con._BUILT_UP else _rail(params), _rest(params)]
 
 
 def _root_fence(params) -> cq.Solid:
     """The root fence: a wedge on the board whose outboard face is the root rib's inboard face, the plane of symmetry,
-    canted by the dihedral, from the rear tab forward to the leading edge (or as far as the bed allows); with a notch, open
+    canted by the dihedral, from the rear seat forward to the leading edge (or as far as the bed allows); with a notch, open
     at the top and inboard, through which the dihedral brace and the block on it (or their dummy) stand out of the half."""
     zb = board_z(params)
     tan = np.tan(np.radians(dihedral(params)))
     y0 = rib_y_at(params, 0, zb) - rib_sheet(params) / 2 / np.cos(np.radians(dihedral(params)))  # That face at the board
     x, zu, _ = outer_section(params, 0.0)
     h = float(zu.max()) + FENCE_OVER - zb
-    x1 = rib_tabs(params)[0][1][1] + RAIL_WALL
+    x1 = seats(params)[0][1][1] + CHEEK[0]
     x0 = max(float(x[0]), x1 - (BED[0] - 2 * BED_MARGIN))
     pts = [(x0, y0 - FENCE_DEPTH, zb), (x0, y0, zb), (x0, y0 + h * tan, zb + h), (x0, y0 - FENCE_DEPTH, zb + h)]
     fence = _prism(pts, (x1 - x0, 0, 0))
@@ -683,18 +598,14 @@ def _root_fence(params) -> cq.Solid:
 
 
 def _fit_coupon(params) -> cq.Solid:
-    """Pockets of the rails' kind at the rib sheet plus 0, 0.05, 0.1, 0.15 and 0.2 mm (left to right; a notch marks
-    the 0 end): seat a tab of the actual sheet in each and choose the snuggest that takes it without force."""
-    t = rib_sheet(params)
-    tab = _TAB_LENGTH + FIT_LENGTH
-    pitch = 8.0
-    n = 5
-    w, h = n * pitch + 4, tab + 2 * RAIL_WALL
-    body = cq.Solid.makeBox(w, h, RAIL_HEIGHT_MAX)
+    """Slots as the seats' at the rib sheet plus 0, 0.05, 0.1, 0.15 and 0.2 mm (left to right; a notch marks
+    the 0 end): stand the actual sheet in each and choose the snuggest that takes it without force."""
+    t, pitch, n, floor = rib_sheet(params), 8.0, 5, 3.0
+    h = floor + CHEEK[1]
+    body = cq.Solid.makeBox(n * pitch + 4, SEAT, h)
     for k in range(n):
-        y = 4 + k * pitch
-        body = body.cut(cq.Solid.makeBox(t + 0.05 * k, tab, RAIL_HEIGHT_MAX + 2, cq.Vector(y - (t + 0.05 * k) / 2, RAIL_WALL, -1)))
-    return body.cut(cq.Solid.makeBox(3, 3, RAIL_HEIGHT_MAX + 2, cq.Vector(-1.5, -1.5, -1)))
+        body = body.cut(cq.Solid.makeBox(t + 0.05 * k, SEAT + 2, h, cq.Vector(4 + k * pitch - (t + 0.05 * k) / 2, -1, floor)))
+    return body.cut(cq.Solid.makeBox(3, 3, h + 2, cq.Vector(-1.5, -1.5, -1)))
 
 
 def _bevel_guide(params) -> cq.Solid:
@@ -706,21 +617,19 @@ def _bevel_guide(params) -> cq.Solid:
 
 
 def _web_square(params) -> cq.Solid:
-    """A block that stands on the front rail's top, its vertical face (x = 0) against a web piece's aft face, over the
+    """A block that stands on the cradle's ledge, its vertical face (x = 0) against a web piece's aft face, over the
     bottom cap; as high as the highest web's top."""
     sv = settings(params)
-    rail = _rails(params)[0]
     tops, notches = [], []
-    for y in rib_stations(params):
+    for y, aft, ledge in zip(*_ledge(params)):
         sec = _sec(params, y)
         x_spar = float(geo.spar_x(params, y / half_span(params))) * MM
         xs, zu, zl = outer_section(params, y)
         skin, stack = float(np.ravel(sec["t_skin"])[0]) * MM, float(np.ravel(sec["stack"])[0]) * MM
-        tops.append(float(np.interp(x_spar, xs, zu)) - skin - stack - float(rail.top(y)))
-        notches.append(float(np.interp(x_spar, xs, zl)) + skin + stack + CLEAR / 2 - float(rail.top(y)))
-    b = _builtup()
-    front = (spar_member_width(params, 0.0) - sv.web_sheet * MM) / 2 + b.TAB_GAP - RAIL_WALL - FIT_LENGTH / 2  # The rail's
-    foot = b.TAB_WIDTH + 2 * RAIL_WALL
+        tops.append(float(np.interp(x_spar, xs, zu)) - skin - stack - ledge)
+        notches.append(float(np.interp(x_spar, xs, zl)) + skin + stack + CLEAR / 2 - ledge)
+    front = (spar_member_width(params, 0.0) - sv.web_sheet * MM) / 2 + CLEAR  # The ledge's, behind the cap
+    foot = SEAT
     pts = [(front, 0), (front + foot, 0), (front + foot, 3.0), (front + 4.0, max(tops)), (0, max(tops)), (0, max(notches)),
            (front, max(notches))]
     return _prism([(p[0], 0, p[1]) for p in pts], (0, WEB_SQUARE, 0))
@@ -735,20 +644,22 @@ def _cradles(params) -> list:
     return [_loft(secs) for secs in _cradle_sections(params)]
 
 
-def _cradle_section(params, y, rails=()) -> np.ndarray:
+def _cradle_section(params, y) -> np.ndarray:
     """A cradle's section at y: (N, 2) polygon of (x, z) [mm], its top the outer lower surface behind a shelf at the
-    leading edge's height; over the whole chord (B', B), or, short of the front rail, under the D-box (A, A': to the
-    caps' aft edge) or H's nose (to their front edge)."""
+    leading edge's height; over the whole chord (B', B), or under the D-box (A, A': to the
+    caps' aft edge, and behind it the ledge) or H's nose (to their front edge)."""
     z0 = datum_z(params)
     x, zu, zl = outer_section(params, y)
     if ribbed(params):
         side = -1 if params["wing_construction"] == "H" else 1
         x_end = float(geo.spar_x(params, y / half_span(params))) * MM + side * spar_member_width(params, y) / 2
-        x_end = min(x_end, float(np.interp(y, rails[0].y, rails[0].x_extent()[:, 0])) - CLEAR)
         s = np.linspace(0, 1, wing.n_points)
         xs = x[0] + (x_end - x[0]) * (0.15 * s + 0.85 * (1 - np.cos(np.pi / 2 * s)))  # Closer at the nose, but no closer than can be printed
         zs = np.interp(xs, x, zl)
         aft = [(xs[-1], z0)]
+        if side == 1:
+            x_l, z_l = (float(np.interp(y, _ledge(params)[0], q)) for q in _ledge(params)[1:])
+            aft = [(x_l, z0), (x_l, z_l), (xs[-1], z_l)]
     else:
         xs, zs = x, zl
         aft = [(xs[-1] + CRADLE_MARGIN, z0), (xs[-1] + CRADLE_MARGIN, zs[-1])]
@@ -758,8 +669,7 @@ def _cradle_section(params, y, rails=()) -> np.ndarray:
 def _cradle_sections(params) -> list:
     """Each foam cradle's two end sections, (N, 3) polygons [mm], root to tip."""
     ys = geo.wing_breaks(params) * half_span(params)
-    rails = _rails(params) if ribbed(params) else ()
-    secs = [np.insert(_cradle_section(params, y, rails), 1, y, axis=1) for y in ys]
+    secs = [np.insert(_cradle_section(params, y), 1, y, axis=1) for y in ys]
     return [[a, b] for a, b in zip(secs[:-1], secs[1:])]
 
 
@@ -769,50 +679,58 @@ def to_airplane(params, y, z) -> tuple:
     return float(y * np.cos(g) - z * np.sin(g)), float(y * np.sin(g) + z * np.cos(g))
 
 
+def stand_floor(params) -> float:
+    """z [mm, the airplane's frame] of the surface on which the ribbed halves are joined: `V_BASE` under their lowest point, the root's."""
+    return (board_z(params) + _builtup().BOARD_ROOM) / np.cos(np.radians(dihedral(params))) - V_BASE
+
+
+def _stand(params, i, y0, y1) -> cq.Solid:
+    """Rib i's two seats, in the airplane's frame, on the joining surface, over y0 to y1 [mm]: a wall in the right half under both, whose sides are upright."""
+    g, low = np.radians(dihedral(params)), stand_floor(params)
+
+    def wall(line):  # `line`, in the half's frame, is a surface along the half there
+        return _loft([[(line[0][0], y, low), (line[-1][0], y, low), *((x, y, (z + y * np.sin(g)) / np.cos(g)) for x, z in line[::-1])] for y in (y0, y1)])
+
+    near = seats(params)[i]
+    under = _under(params, i, near[0][0], near[1][1])
+    out = wall([(near[0][0], under[:, 1].min() - 2 * CLEAR), (near[1][1], under[:, 1].min() - 2 * CLEAR)])
+    for x0, x1 in near:
+        a, b, high = _cheeks(params, i, x0, x1)
+        seat = wall(_under(params, i, x0, x1)).fuse(wall(_under(params, i, a, b) + [0.0, high]))
+        out = out.fuse(seat.cut(transformed(_seat_room(params, i, x0, x1), _rx(g))))
+    return out
+
+
 def _joining_root(params) -> cq.Solid:
-    """The joining stand of the ribbed halves, in the airplane's frame: on its base two pockets, each for both
-    halves' root tabs side by side in the plane of symmetry, their floor at the tabs' feet, whose bevels make it a shallow V."""
-    z_floor = datum_z(params) / np.cos(np.radians(dihedral(params)))
-    front, rear = rib_tabs(params)[0]
-    x0, x1 = front[0] - FIT_LENGTH / 2 - RAIL_WALL, rear[1] + FIT_LENGTH / 2 + RAIL_WALL
-    body = cq.Solid.makeBox(x1 - x0, 2 * JOIN_FOOT, V_BASE, cq.Vector(x0, -JOIN_FOOT, z_floor - V_BASE))
-    half = rib_sheet(params) + FIT / 2
-    up = half * np.tan(np.radians(dihedral(params)))  # The tabs' feet are beveled: lowest where they meet
-    for a, b in (front, rear):
-        a, b = a - FIT_LENGTH / 2, b + FIT_LENGTH / 2
-        w = half + RAIL_WALL
-        body = body.fuse(cq.Solid.makeBox(b - a + 2 * RAIL_WALL, 2 * w, POCKET_DEPTH + 1, cq.Vector(a - RAIL_WALL, -w, z_floor - 1)))
-        top = z_floor + POCKET_DEPTH + 1
-        body = body.cut(_prism([(a, 0, z_floor), (a, half, z_floor + up), (a, half, top), (a, -half, top), (a, -half, z_floor + up)], (b - a, 0, 0)))
-    return _clean(body.clean())
+    """The joining stand of the ribbed halves, in the airplane's frame: on its base both halves' seats for their root ribs, which stand side by side in the plane of symmetry."""
+    half = _stand(params, 0, 0.0, (rib_sheet(params) + FIT / 2 + CHEEK[0]) / np.cos(np.radians(dihedral(params))))
+    (x0, _), (_, x1) = seats(params)[0]
+    base = cq.Solid.makeBox(x1 - x0, 2 * JOIN_FOOT, 3.0, cq.Vector(x0, -JOIN_FOOT, stand_floor(params)))
+    return _clean(base.fuse(half, half.mirror("XZ")).clean())
+
+
+def stand_y(params, i) -> float:
+    """y [mm] of rib i's lower edge in the airplane's frame."""
+    return to_airplane(params, float(rib_stations(params)[i]), float(rib_under(params, i)[:, 1].mean()))[0]
 
 
 def joining_rib(params) -> int:
     """The rib that stands on a tip stand: the outermost whose stand the printer can print."""
-    z_bottom = datum_z(params) / np.cos(np.radians(dihedral(params))) - V_BASE
-    for i, y in reversed(list(enumerate(rib_stations(params)))[1:]):
-        (a, _), (_, b) = rib_tabs(params)[i]
-        if (to_airplane(params, y + JOIN_FOOT / 2, datum_z(params))[1] + POCKET_DEPTH - z_bottom <= BED[2]
-                and b - a + 10 <= BED[0] - 2 * BED_MARGIN):
+    g = np.radians(dihedral(params))
+    for i in reversed(range(1, len(rib_stations(params)))):
+        (a, _), (_, b) = seats(params)[i]
+        top = (rib_under(params, i)[:, 1].max() + CHEEK[1] + (stand_y(params, i) + JOIN_FOOT / 2) * np.sin(g)) / np.cos(g)
+        if top - stand_floor(params) <= BED[2] and b - a <= BED[0] - 2 * BED_MARGIN:
             return i
     raise ValueError("No rib's tip stand fits the printer")
 
 
 def _rib_stand(params) -> cq.Solid:
-    """The ribbed halves' tip stand, in the airplane's frame: a wall on a foot, its top the right half's datum plane under
-    both tabs of rib `joining_rib`, with a lip ahead of the front tab and one behind the rear one."""
-    z0 = datum_z(params)
-    z_bottom = z0 / np.cos(np.radians(dihedral(params))) - V_BASE
+    """The ribbed halves' tip stand, in the airplane's frame: the seats of rib `joining_rib` on a foot."""
     i = joining_rib(params)
-    y = float(rib_stations(params)[i])
-    (a, _), (_, b) = rib_tabs(params)[i]
-    w = JOIN_FOOT / 2
-    p, q, r, s = (to_airplane(params, y + dy, z) for dy, z in ((-w, z0), (w, z0), (w, z0 + POCKET_DEPTH), (-w, z0 + POCKET_DEPTH)))
-    wall = _prism([(a - 4, *p), (a - 4, *q), (a - 4, q[0], z_bottom), (a - 4, p[0], z_bottom)], (b - a + 8, 0, 0))
-    foot = cq.Solid.makeBox(b - a + 8, 2 * JOIN_FOOT, 3.0, cq.Vector(a - 4, (p[0] + q[0]) / 2 - JOIN_FOOT, z_bottom))
-    for x in (a - 4, b + 0.2):
-        wall = wall.fuse(_prism([(x, *v) for v in (p, q, r, s)], (3.8, 0, 0)))
-    return _clean(wall.fuse(foot).clean())
+    y, ((x0, _), (_, x1)) = stand_y(params, i), seats(params)[i]
+    foot = cq.Solid.makeBox(x1 - x0, 2 * JOIN_FOOT, 3.0, cq.Vector(x0, y - JOIN_FOOT, stand_floor(params)))
+    return _clean(foot.fuse(_stand(params, i, y - JOIN_FOOT / 2, y + JOIN_FOOT / 2)).clean())
 
 
 def _joining_v(params) -> cq.Solid:
@@ -855,8 +773,8 @@ def _x_joining(params) -> list:
 def plan_lines(params) -> dict:
     """
     The board plan of the right half [mm, (x, y) on the board]: polylines under 'outline' (LE, TE: the section's
-    ends as turned), 'spar', 'ribs' (each rib's line at the board, with its tabs as rectangles under 'tabs'),
-    'jig' (the rails' and rests' outlines), 'cuts' (the jig pieces' joints), 'center' (the plane of symmetry's
+    ends as turned), 'spar', 'ribs' (each rib's line at the board, with its seats as rectangles under 'seats'),
+    'jig' (the cradle's, rail's and rest's outlines), 'cuts' (the jig pieces' joints), 'center' (the plane of symmetry's
     trace) and 'labels' [(x, y, text)].
     """
     hs = half_span(params)
@@ -864,18 +782,18 @@ def plan_lines(params) -> dict:
     le = np.array([(outer_section(params, y)[0][0], y) for y in ys])
     te = np.array([(outer_section(params, y)[0][-1], y) for y in ys])
     spar = np.array([(float(geo.spar_x(params, y / hs)) * MM, y) for y in ys])
-    out = dict(outline=[le, te, np.array([le[-1], te[-1]]), np.array([le[0], te[0]])], spar=[spar], ribs=[], tabs=[],
+    out = dict(outline=[le, te, np.array([le[-1], te[-1]]), np.array([le[0], te[0]])], spar=[spar], ribs=[], seats=[],
                jig=[], cuts=[], labels=[])
     zb = datum_z(params)
     out["center"] = [np.array([(le[:, 0].min() - 30, 0.0), (te[:, 0].max() + 30, 0.0)])]
     if ribbed(params):
         t = rib_sheet(params)
-        for i, (y, tabs) in enumerate(zip(rib_stations(params), rib_tabs(params))):
+        for i, (y, near) in enumerate(zip(rib_stations(params), seats(params))):
             yb = rib_y_at(params, i, zb)
             x0, x1 = rib_x_range(params, y)
             out["ribs"].append(np.array([(x0, yb), (x1, yb)]))
-            for a, b in tabs:
-                out["tabs"].append(np.array([(a, yb - t / 2), (b, yb - t / 2), (b, yb + t / 2), (a, yb + t / 2), (a, yb - t / 2)]))
+            for a, b in near:
+                out["seats"].append(np.array([(a, yb - t / 2), (b, yb - t / 2), (b, yb + t / 2), (a, yb + t / 2), (a, yb - t / 2)]))
             out["labels"].append((x1 + 4, yb, f"R{i:02d}"))
         for strip in _strips(params):
             e = strip.x_extent()
@@ -903,7 +821,7 @@ def board_plan(params) -> FlatPart:
     outline = np.vstack([te, le[::-1]])
     if _signed_area(outline) < 0:
         outline = outline[::-1]
-    marks = [m for key in ("outline", "spar", "ribs", "tabs", "jig", "center") for m in lines[key]]
+    marks = [m for key in ("outline", "spar", "ribs", "seats", "jig", "center") for m in lines[key]]
     placement = _translate([0, 0, datum_z(params)])
     return FlatPart(name="board_plan", group="jig_board_plan", material="paper", thickness=0.1, density=800.0,
                     outline=outline, grain=None, marks=marks, label="Board plan, right half (mirror for the left)",
@@ -930,19 +848,15 @@ def parts(params) -> list:
                              mirrored_twin=twin, frame=frame, printed=True, print_placement=placement, label=label))
 
     if ribbed(params):
-        rails = _rails(params)
         ys = rib_stations(params)
         keep = np.array([rib_y_at(params, i, z0) for i in range(len(ys))])
         for strip in _strips(params):
             pieces = _pieces(strip, keep, z0)
             for k, piece in enumerate(pieces):
-                group = strip.name if strip.name == "jig_cradle" else strip.name.rsplit("_", 1)[0]
+                group = "jig_rest" if strip.name == "jig_rest_te" else strip.name
                 printed(f"{strip.name}_{k + 1}", group, piece, infill=CRADLE_INFILL if group == "jig_cradle" else 1.0,
                         label=f"{strip.name} piece {k + 1} of {len(pieces)}"
-                              + (": 0.1 mm layers, 3 walls, 15% infill; packing tape on its top" if group == "jig_cradle" else ""))
-        for i in range(len(ys)):
-            printed(f"jig_incidence_gauge_{i:02d}", "jig_incidence_gauge", _incidence_gauge(params, i, rails),
-                    lay=gauge_lay(params, i), label=f"Incidence gauge of rib {i:02d}")
+                              + (": 0.1 mm layers, 3 walls, 15% infill; packing tape in its trough" if group == "jig_cradle" else ": 0.1 mm layers"))
         printed("jig_root_fence", "jig_root_fence", _root_fence(params), infill=CRADLE_INFILL,
                 label=f"Root fence: the root rib's cant, {dihedral(params):.2f} deg")
         brace = next(p for p in _builtup().parts(params) if p.name == "dihedral_brace")
@@ -955,7 +869,7 @@ def parts(params) -> list:
             block = next(p for p in wing_mount.parts(params) if p.name == "root_block")
             out.append(replace(block, name="jig_dummy_block", group="jig_dummy_brace", frame="own", shape=block.shape.val(), print_placement=_translate([BED[0] / 2, BED[1] / 2, 0]) @ block.print_placement, label="the dummy brace's block: the root block again"))
         printed("jig_fit_coupon", "jig_fit_coupon", _fit_coupon(params), twin=False, frame="own",
-                label=f"Pockets {rib_sheet(params):.2f} mm + 0 ... 0.2 mm: print and try it before the rails")
+                label=f"Slots {rib_sheet(params):.2f} mm + 0 ... 0.2 mm: print and try it before the jig")
         printed("jig_bevel_guide", "jig_bevel_guide", _bevel_guide(params), twin=False, frame="own",
                 label=f"Bevel guide: sandpaper on its leaning face, {dihedral(params):.2f} deg, for the root ribs' edges")
         if params["wing_construction"] != "H":
@@ -963,7 +877,7 @@ def parts(params) -> list:
                 printed(f"jig_nose_gauge_{i:02d}", "jig_nose_gauge", _nose_gauge(params, i), lay=_rx(np.pi / 2), twin=False,
                         label=f"Nose gauge at rib {i:02d}, nose radius {nose_radius(params, ys[i]):.2f} mm; {i + 1} notches")
             printed("jig_web_square", "jig_web_square", _web_square(params), quantity=WEB_SQUARES, twin=False, frame="own",
-                    label="Holds the web plumb; stands on the front rail")
+                    label="Holds the web plumb; stands on the cradle's ledge")
     if params["wing_construction"] not in con._BUILT_UP:
         foam = hw.foam_cores[settings(params).foam]
         for k, c in enumerate(_cradles(params)):
@@ -971,14 +885,14 @@ def parts(params) -> list:
                                  density=foam["density"], shape=c, label=f"Lower offcut of panel {k + 1}"))
     if ribbed(params):
         printed("jig_joining_root", "jig_joining", _joining_root(params), twin=False, frame="airplane",
-                label="Joining stand: both halves' root tabs side by side in its pockets")
+                label="Joining stand: both halves' root ribs side by side in its seats")
         from feather.cad import pod
 
         if params["wing_construction"] in con._BUILT_UP and not pod.has_spar_tube(params):
             out.append(saddle(params))
         i = joining_rib(params)
         printed("jig_tip_stand", "jig_joining", _rib_stand(params), frame="airplane", infill=CRADLE_INFILL,
-                label=f"Tip stand under rib {i:02d}'s two tabs (the left half's is its mirror)")
+                label=f"Tip stand: rib {i:02d}'s seats (the left half's is its mirror)")
     else:
         for k, x in enumerate(_x_joining(params)):
             v = transformed(_joining_v(params), _translate([x, 0, 0]))
@@ -1071,7 +985,7 @@ def write_board_plan(params, path, title: str = "") -> list:
                     ax.set_xlim(x0, x0 + w)
                     ax.set_ylim(y0, y0 + h)
                     ax.set_axis_off()
-                    style = dict(outline=("k", 0.5), spar=("b", 0.4), ribs=("k", 0.3), tabs=("r", 0.3), jig=("g", 0.3),
+                    style = dict(outline=("k", 0.5), spar=("b", 0.4), ribs=("k", 0.3), seats=("r", 0.3), jig=("g", 0.3),
                                  center=("m", 0.4))
                     for key, (color, lw) in style.items():
                         for p in lines[key]:
@@ -1110,8 +1024,8 @@ def write_board_plan(params, path, title: str = "") -> list:
                     foot.text(0, 10.5, f"{title} board plan, {half} half: row {r + 1} of {ny} (root first), column {c + 1} of {nx} "
                               f"(leading edge first). Full size, mm: print at 100% (actual size). Datum z = {datum_z(params):.2f} mm.",
                               fontsize=5, va="bottom")
-                    foot.text(0, 13.5, "Black: wing (LE, TE, ribs at the board, R00 the root); blue: spar; red: jig tabs; green: jig rails, "
-                              "rests and cradles; magenta dashes: plane of symmetry; crosses: registration, plan x, y [mm].",
+                    foot.text(0, 13.5, "Black: wing (LE, TE, ribs at the board, R00 the root); blue: spar; red: the ribs' seats; green: cradle, rail "
+                              "and rest; magenta dashes: plane of symmetry; crosses: registration, plan x, y [mm].",
                               fontsize=5, va="bottom")
                     pdf.savefig(fig)
                     plt.close(fig)
@@ -1122,18 +1036,11 @@ def write_board_plan(params, path, title: str = "") -> list:
 ##### Stand-in flat parts, until lane cad-builtup's land (for the nesting demo and tests only)
 
 
-def _outline_with_tabs(x, zu, zl, x0, x1, tabs, zb):
-    """The closed outline (u = x, v = z) [mm] of the section between x0 and x1, with rectangular tabs down to zb."""
+def _outline(x, zu, zl, x0, x1):
+    """The closed outline (u = x, v = z) [mm] of the section between x0 and x1."""
     xs = np.concatenate([[x0], x[(x > x0) & (x < x1)], [x1]])
     up, lo = np.interp(xs, x, zu), np.interp(xs, x, zl)
-    lower = [(xs[0], lo[0])]
-    for xi, zi in zip(xs[1:], lo[1:]):
-        for a, b in tabs:
-            if lower[-1][0] < a <= xi:
-                lower += [(a, float(np.interp(a, x, zl))), (a, zb), (b, zb), (b, float(np.interp(b, x, zl)))]
-        if not any(a < xi < b for a, b in tabs):
-            lower.append((xi, zi))
-    pts = np.array(lower + list(zip(xs[::-1], up[::-1])))
+    pts = np.array(list(zip(xs, lo)) + list(zip(xs[::-1], up[::-1])))
     keep = np.concatenate([[True], np.hypot(*np.diff(pts, axis=0).T) > 1e-6])
     pts = pts[keep]
     return pts if _signed_area(pts) > 0 else pts[::-1]
@@ -1142,12 +1049,11 @@ def _outline_with_tabs(x, zu, zl, x0, x1, tabs, zb):
 def synthesized_flat_parts(params) -> list:
     """
     Stand-ins for lane cad-builtup's balsa parts, by its brief's rules, so far as the nesting needs them: ribs (A,
-    A': nose and tail, cut apart at the web; H: tails) with their tabs, riblets, web pieces and D-box pieces, no
+    A': nose and tail, cut apart at the web; H: tails), riblets, web pieces and D-box pieces, no
     insets or notches. Not for the airplane: for the cut files' demo and tests until `feather.cad.builtup` lands.
     """
     sv = settings(params)
     kind = params["wing_construction"]
-    zb = board_z(params) if ribbed(params) else 0.0
     rib_t, riblet_t, web_t = sv.rib_sheet * MM, sv.riblet_sheet * MM, sv.web_sheet * MM
     out = []
     hs = half_span(params)
@@ -1157,15 +1063,15 @@ def synthesized_flat_parts(params) -> list:
                             outline=np.asarray(outline, dtype=float), grain=grain, label=name))
 
     if ribbed(params):
-        for i, (y, tabs) in enumerate(zip(rib_stations(params), rib_tabs(params))):
+        for i, y in enumerate(rib_stations(params)):
             x, zu, zl = outer_section(params, y)
             xs = float(geo.spar_x(params, y / hs)) * MM
             if kind in con._BUILT_UP:
-                flat(f"rib_{i:02d}_nose", "rib", rib_t, _outline_with_tabs(x, zu, zl, x[0], xs - web_t / 2, [tabs[0]], zb), (1.0, 0.0))
-                flat(f"rib_{i:02d}_tail", "rib", rib_t, _outline_with_tabs(x, zu, zl, xs + web_t / 2, x[-1], [tabs[1]], zb), (1.0, 0.0))
+                flat(f"rib_{i:02d}_nose", "rib", rib_t, _outline(x, zu, zl, x[0], xs - web_t / 2), (1.0, 0.0))
+                flat(f"rib_{i:02d}_tail", "rib", rib_t, _outline(x, zu, zl, xs + web_t / 2, x[-1]), (1.0, 0.0))
             else:
                 x0, _ = rib_x_range(params, y)
-                flat(f"rib_{i:02d}_tail", "rib", rib_t, _outline_with_tabs(x, zu, zl, x0, x[-1], list(tabs), zb), (1.0, 0.0))
+                flat(f"rib_{i:02d}_tail", "rib", rib_t, _outline(x, zu, zl, x0, x[-1]), (1.0, 0.0))
     ys = rib_stations(params)
     if kind in con._BUILT_UP:
         per_bay = max(int(round(float(params["rib_spacing"]) / float(params["riblet_spacing"]))) - 1, 0)

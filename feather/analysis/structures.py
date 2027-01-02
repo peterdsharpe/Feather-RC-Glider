@@ -330,10 +330,9 @@ def slack_film_stiffness(pressure, slack):
 def rib_joints(params, moments, shears) -> dict:
     """
     What the joint of each rib tail and the spar uses of its strength, on A and A' as the CAD has it (`cad.builtup`), under
-    `moments` [N m] and `shears` [N] at the spar, by rib. The top cap and the joint strip carry the moment over the spar, as a
+    `moments` [N m] and `shears` [N] at the spar, by rib. The two rib caps carry the moment over the spar, as a
     couple; the nose rib between them hands it to the D-box's sheets, evenly round the nose (Bredt: M / 2A), so that what
     is left of it at a place is the share of the nose's area ahead of there:
-    - 'lap': the bottom cap's epoxy on the joint strip (`builtup.BRACE_BOND_STRENGTH`, judged).
     - 'kink': where a strip turns, as it sinks under the sheet and where the rib's lower edge leaves the airfoil's lower side
       (`constructions.rib_edge`), its force pulls off the balsa's edge, across the grain (judged strength); spread along the
       strip as a beam on that edge (Hetenyi).
@@ -349,17 +348,15 @@ def rib_joints(params, moments, shears) -> dict:
 
     built = builtup._build(params)
     t, w, E_c, E_b = cs.settings_of(params).rib_sheet, hw.rib_cap_width, hw.carbon_youngs_modulus, hw.balsa_youngs_modulus
-    out = {k: [] for k in ("lap", "kink", "nose", "sheet", "shear")}
+    out = {k: [] for k in ("kink", "nose", "sheet", "shear")}
     for r, M, V in zip(built["extra"]["ribs"], onp.abs(moments), onp.abs(shears)):
-        st, ((top, _, _), (strip, _, _)) = r["station"], r["body"]["joint"]
-        t_c, sheet, stack = r["body"]["joint"][1][1][0] * 1e-3, st.t_skin * 1e-3, st.stack * 1e-3
-        z = lambda x: (onp.interp(x, top[:, 0], top[:, 1]) - onp.interp(x, strip[:, 0], strip[:, 1])) * 1e-3 - t_c  # noqa: E731
+        st, ((top, _, _), (bottom, _, _)) = r["station"], r["body"]["joint"]
+        t_c, stack = r["body"]["joint"][1][1][0] * 1e-3, st.stack * 1e-3
+        z = lambda x: (onp.interp(x, top[:, 0], top[:, 1]) - onp.interp(x, bottom[:, 0], bottom[:, 1])) * 1e-3 - t_c  # noqa: E731
         force = M / z(st.x_cap_aft)
-        lap = (strip[-1, 0] - r["body"]["x_rib_caps"]) * 1e-3
-        out["lap"].append(force / (builtup.BRACE_BOND_STRENGTH * w * lap))
         stiff = (cs._balsa_edge_stiffness() * t / (4 * E_c * w * t_c**3 / 12)) ** (1 / 3)  # 1 / m, of the bent strip
         pull = 0
-        for path in (top, strip):  # Each corner's pull, spread; those of a bend add up
+        for _, (path, _, _) in builtup._carbon(r):  # Each corner's pull, spread; those of a bend add up
             path = path[(path[:, 0] > st.x_cap_front - builtup.JOINT_STEP - 2) & (path[:, 0] < st.x_cap_aft + 2 * builtup.JOINT_RAMP)]
             path = path[onp.r_[True, onp.diff(path[:, 0]) > 1e-3]]
             turn = onp.diff(onp.arctan2(*onp.diff(path, axis=0).T[::-1]))

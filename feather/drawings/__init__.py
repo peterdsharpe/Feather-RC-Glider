@@ -91,14 +91,13 @@ JUDGED_MODULES = dict(constructions=None, hardware=None, structure=None, **{f"ca
                       **{"cad.cores": FOAM, "cad.hotwire": FOAM, "drawings": None, "drawings.sequence": None, "drawings.standin": None})
 JUDGED_USE = {  # (module, name or its prefix): the constructions that use a judged number of a module every one uses
     ("constructions", "Settings.riblet_depth"): ("A", "A'"), ("constructions", "Settings.le_strip_area"): ("A", "A'"),
-    ("constructions", "Settings.rib_tab_height"): RIBBED,
     ("constructions", "TASK_MINUTES"): (),  # The page's hours show each task's
-    ("hardware", "dbox_sealer_areal_density"): ("A", "A'"), ("hardware", "carbon_tissue"): ("B'",), ("hardware", "foam_shear_to_compressive"): FOAM, ("hardware", "mylar_"): RIBBED, ("cad.builtup", "TAB_"): RIBBED, ("cad.builtup", "RIB_CAP_SCARF"): RIBBED,
+    ("hardware", "dbox_sealer_areal_density"): ("A", "A'"), ("hardware", "carbon_tissue"): ("B'",), ("hardware", "foam_shear_to_compressive"): FOAM, ("hardware", "mylar_"): RIBBED, ("cad.builtup", "BOARD_ROOM"): RIBBED, ("cad.builtup", "RIB_CAP_SCARF"): RIBBED,
     ("cad.builtup", "FILM_GLUE_MARGIN"): RIBBED, ("cad.builtup", "DEPTH_MIN"): RIBBED,
     ("cad.jig", "CRADLE_FLOOR"): ("B'", "B"), ("cad.jig", "CRADLE_INFILL"): ("A", "A'"), ("cad.jig", "WEB_SQUARE"): ("A", "A'"),
-    ("cad.jig", "FENCE_"): RIBBED, ("cad.jig", "POCKET_"): RIBBED, ("cad.jig", "JOIN_"): RIBBED, ("cad.jig", "V_ARM"): ("B'", "B"),
-    ("cad.jig", "V_WIDTH"): ("B'", "B"), ("cad.jig", "TIP_STAND_"): ("B'", "B"), ("cad.jig", "RAIL_"): RIBBED, ("cad.jig", "REST_"): RIBBED, ("cad.jig", "LIP"): RIBBED,
-    ("cad.jig", "GAUGE_"): RIBBED, ("cad.jig", "FIT"): RIBBED, ("cad.jig", "_TAB_LENGTH"): RIBBED,
+    ("cad.jig", "FENCE_"): RIBBED, ("cad.jig", "SEAT"): RIBBED, ("cad.jig", "CHEEK"): RIBBED, ("cad.jig", "LEDGE"): RIBBED, ("cad.jig", "JOIN_"): RIBBED, ("cad.jig", "V_ARM"): ("B'", "B"),
+    ("cad.jig", "V_WIDTH"): ("B'", "B"), ("cad.jig", "TIP_STAND_"): ("B'", "B"), ("cad.jig", "REST_"): RIBBED, ("cad.jig", "LIP"): RIBBED,
+    ("cad.jig", "GAUGE_"): RIBBED, ("cad.jig", "FIT"): RIBBED,
     ("drawings", "STATION_TOL"): RIBBED,
 }
 
@@ -194,7 +193,7 @@ TO_CHECK = (
     ("cad.pod", "motor_bolt_length", "the motor's bolts, under the head", lambda v: f"{v:g} mm", "a longer one can touch the windings", "measure the depth of the motor's holes"),
     ("cad.pod", "antenna", "the receiver's antenna", lambda v: f"{v['length']:g} mm", "a quarter wave at 2.4 GHz; not published", "measure it; never cut it"),
     ("cad.jig", "BED", "the printer's bed", lambda v: " x ".join(f"{q:g}" for q in v) + " mm", "a common size", "if yours is smaller, the jig must be split again"),
-    ("cad.jig", "FIT", "a jig pocket wider than the rib's sheet", lambda v: f"{v:g} mm", "foamed plastic comes out differently on each printer", "print the fit coupon first"),
+    ("cad.jig", "FIT", "between the cheeks of a rib's seat in the jig, over its sheet", lambda v: f"{v:g} mm", "foamed plastic comes out differently on each printer", "print the fit coupon first"),
     ("cad.bom", "CARBON_LENGTH", "carbon strip and rod, as sold", lambda v: f"{v:g} mm", "the usual length", "if yours is shorter, count the pieces again"),
     ("cad.bom", "SPOILAGE", "stock bought beyond what the parts take", lambda v: f"{v:.0%}", "room for spoiled pieces", "buy more if it is your first balsa wing"),
     ("hardware", "brace_bond_strength", "slow epoxy on abraded carbon and aluminium, in shear", lambda v: f"{v / 1e6:g} MPa", "a third of a good epoxy's data sheet: a hand-made joint", "load the trial root joint before you build the wing"),
@@ -203,7 +202,7 @@ TO_CHECK = (
     ("cad.wing_mount", "tip_strike", "a landing on a wing's tip", lambda v: f"{v['speed']:g} m/s, stopped in {v['stop'] * MM:g} mm", "a load that the wing mount is checked for", "a much harder one breaks the front screw first: carry spares"),
     ("cad.wing_mount", "nose_strike", "a landing on the nose", lambda v: f"{v['speed']:g} m/s, stopped in {v['stop'] * MM:g} mm", "a load that the wing mount is checked for", "after a harder one look at the mount and its glue"),
     ("cad.wing_mount", "handling_force", "a push on a wing's tip, fore or aft ONLY", lambda v: f"{v:g} N ({v / hw.g * 1e3:.0f} g)", "a load that the wing mount is checked for", "up or down is another matter: next row"),
-    ("cad.jig", "TWIST", "a rib's angle off the plan's", lambda v: f"{v[0]:g} deg; {v[1]:g} at the most", "1 to 2 deg of twist from the build was ruled out", "each rib's gauge (rib table): the light under it"),
+    ("cad.jig", "TWIST", "a rib's angle off the plan's", lambda v: f"{v[0]:g} deg; {v[1]:g} at the most", "1 to 2 deg of twist from the build was ruled out", "the light between each rib and its seats in the jig (rib table)"),
     ("drawings.sequence", "CG_TOLERANCE", "the CG, either way", lambda v: f"{v:g} mm", "about 0.5% of the mean chord of static margin", "slide the wing until it balances there"),
     ("cad.pod", "velcro", "the battery's two patches of hook and loop", lambda v: " and ".join(f"{b - a:.1f}" for a, b in v["patches"]) + f" x {v['width']:g} mm", "a maker's figures for its strength; its height under the cell is a guess", "measure it engaged; shake it: the battery may not move"),
     ("cad.pod", "plug", "the battery's two plugs, joined", lambda v: " x ".join(f"{q:g}" for q in v["size"]) + " mm", "each from its seller's page; how deep they join is a guess", "they must lie in the scoop, clear of the hatch"),
@@ -459,35 +458,17 @@ def _snap_stations(params, stations):
     return out
 
 
-def _tabs(points_xz, tol=0.05):
-    """The jig tabs of a rib piece in (x, z) [mm]: [(x_center, width)] of the runs of edges on its lowest z."""
-    z0 = points_xz[:, 1].min()
-    on = points_xz[:, 1] < z0 + tol
-    n = len(points_xz)
-    out = []
-    for i in range(n):
-        j = (i + 1) % n
-        if on[i] and on[j]:
-            a, b = sorted((points_xz[i, 0], points_xz[j, 0]))
-            if b - a > 0.2:
-                out.append(((a + b) / 2, b - a))
-    return out, z0
-
-
 def rib_rows(params, parts) -> list[dict]:
-    """Each rib station: number, y, chord, twist, the board's z, the tabs' heights [mm]."""
+    """Each rib station: number, y, chord, twist, and its two seats in the jig: where along the chord, and their floors' heights over the board at their open ends [mm]."""
     b2 = params["span"] / 2 * MM
-    rows = []
-    for i, (y, pieces) in enumerate(_snap_stations(params, rib_stations_of(parts))):
+    rows, stations = [], _snap_stations(params, rib_stations_of(parts))
+    jig = _lane("jig")
+    seats = jig.seats(params) if stations else []
+    for i, (y, pieces) in enumerate(stations):
         xs, zu, zl = wing.section(params, min(y / b2, 1.0))
-        tabs = []
-        feet = [_tabs(rib_xz(p, p.outline)) for p in pieces]
-        zb = min(z0 for _, z0 in feet)
-        for t, z0 in feet:
-            tabs += t if z0 < zb + 0.05 else []  # The pieces that stand on the board (a nose lies on the D-box's sheet)
-        heights = [float(np.interp(x, xs, zl) - zb) for x, _ in sorted(tabs)]
+        heights = [float(v) for v in np.interp([seats[i][0][0], seats[i][1][1]], *jig.rib_under(params, i).T) - jig.board_z(params)]
         rows.append(dict(n=i, y=y, chord=float(wing.chord(params, min(y / b2, 1.0))), twist=float(wing.twist(params, min(y / b2, 1.0))),
-                         x_le=float(xs[0]), tabs=sorted(tabs), tab_heights=heights, board_z=zb, pieces=pieces))
+                         x_le=float(xs[0]), seats=seats[i], seat_heights=heights, pieces=pieces))
     return rows
 
 
@@ -703,14 +684,14 @@ def sheet_plan(params, perf, ctx):
     pages = [page]
     y_top = y_dim - 0.6 - LINE * len(legend)
     if ribs:
-        header = ["rib", "y", "chord", "twist", "x LE", "tab x", "tab h", "gauge", "tabs"]
+        header = ["rib", "y", "chord", "twist", "x LE", "seats x", "seats h", "light"]
         light, tol = _lane("jig").twist_light(params), _lane("jig").TWIST
         rows = [[r["n"], f"{r['y']:.1f}", f"{r['chord']:.1f}", f"{r['twist']:+.2f}", f"{round(r['x_le'], 1) + 0.0:.1f}",
-                 "/".join(f"{x - r['x_le']:.0f}" for x, _ in r["tabs"]), "/".join(f"{h:.1f}" for h in r["tab_heights"]),
-                 *(f"{g:.2f}" for g in light[r["n"]])] for r in ribs]
-        note = (f"Rib table [mm, deg]: y of the rib's plane; twist nose-up about the spar; tab x from the rib's LE; tab h "
-                f"from the rib's lower edge to the board (z = {ribs[-1]['board_z']:.2f}); rib 0 leans {params['wing_dihedral']:.2f} deg outboard. "
-                f"The twist may be off by {tol[0]:g} deg at any rib, by {tol[1]:g} at the most (judged): gauge and tabs, how wide a wedge of light {tol[0]:g} deg opens at the one end of the rib's incidence gauge, and between its two tabs.")
+                 " / ".join(f"{a - r['x_le']:.0f}-{b - r['x_le']:.0f}" for a, b in r["seats"]), " / ".join(f"{h:.1f}" for h in r["seat_heights"]),
+                 f"{light[r['n']]:.2f}"] for r in ribs]
+        note = (f"Rib table [mm, deg]: y of the rib's plane; twist nose-up about the spar; seats x: the front and the rear seat in the jig, from the rib's LE; seats h: "
+                f"from the prints' undersides to the seats' floors, at their open ends (the front one's front, the rear one's rear); rib 0 leans {params['wing_dihedral']:.2f} deg outboard. "
+                f"The twist may be off by {tol[0]:g} deg at any rib, by {tol[1]:g} at the most (judged): light, how wide a gap {tol[0]:g} deg opens under the one end of the rib when the other lies on its seat.")
         _table_sheets(pages, page, y_top, note, header, rows, "Wing half plan: rib table (continued)")
     return pages
 
@@ -754,15 +735,15 @@ def sheet_ribs(params, perf, ctx):
     x_cursor, y_cursor, row_h = None, None, 0
     s = 1 / IN
     sub = (f"{sv.rib_sheet * MM:.3g} mm ({Fraction(round(sv.rib_sheet / 0.0254 * 64), 64)} in) balsa, grain along the chord (arrow). "
-           "Each rib as it stands on the building board (dashed): its tabs' feet on the board.\nRib 0 is drawn as it is cut, its strips where they lie once its edges are beveled (Detail: root ribs).")
-    builtup = _lane("builtup")
+           "Under each rib, in gray, the two seats that it lies on in the jig, on its bottom cap.\nRib 0 is drawn as it is cut, its strips where they lie once its edges are beveled (Detail: root ribs).")
+    builtup, jig = _lane("builtup"), _lane("jig")
     if sv.construction in ("A", "A'") and builtup is not None and hasattr(builtup, "station"):
         # The nose's front: the LE strip's aft face (its seat), from the airfoil's LE along the chord
         seat = [float(builtup.station(params, r["y"]).le_square()[1]) for r in ribs]
         sub += (f"\nEach rib's nose starts {min(seat):.2f}" + (f" to {max(seat):.2f}" if max(seat) - min(seat) > 0.005 else "")
                 + f" mm aft of the airfoil's leading edge, along its chord: the seat of the {sv.le_strip_area ** 0.5 * MM:.2f} mm "
                 f"square LE strip inside the {sv.dbox_sheet * MM:.3g} mm D-box."
-                "\nBlack along the edges: the rib caps, the top one on over the spar into the nose's edge. Red: the joint strip under the bottom one (Detail: rib joint).")
+                "\nBlack along the edges: the rib caps, each in one length, over and under the spar into the nose's edges (Detail: rib joint).")
 
     def new_page():
         pg = Page("Ribs, full size", size, "1:1")
@@ -792,10 +773,9 @@ def sheet_ribs(params, perf, ctx):
             page.polygon(Q(rib_xz(p, p.as_cut().outline)), lw=THIN * 1.5, fill=COLORS["rib"], zorder=3)
             for hole in p.holes:
                 page.polygon(Q(rib_xz(p, hole)), lw=THIN, fill="w", zorder=4)
-            for m in p.marks:
-                page.line(Q(rib_xz(p, m)), color=DIM, lw=THIN, zorder=4)
-        zb = r["board_z"]
-        page.line(Q([[lo[0] - 3, zb], [hi[0] + 3, zb]]), color=DIM, lw=THIN, ls=(0, (4, 2)), zorder=2)
+        zb = lo[1] - 2.0
+        for a, b in r["seats"]:
+            page.polygon(Q([[a, zb], [b, zb], *[(x, z - 0.3) for x, z in jig._under(params, r["n"], a, b)[::-1]]]), lw=0, fill="#cccccc", zorder=2)
         # Grain arrow along the chord, above the rib
         a = Q([lo[0] + 0.55 * (hi[0] - lo[0]), hi[1]]) + [0, 0.12]
         page.ax.annotate("", xy=a + [0.5, 0], xytext=a, arrowprops=dict(arrowstyle="-|>", lw=THIN, color="k"))
@@ -807,10 +787,8 @@ def sheet_ribs(params, perf, ctx):
             page.line(Q([[xsp, zb], [xsp, hi[1] + 1]]), color=DIM, lw=THIN, ls=(0, (6, 2, 1, 2)), zorder=5)
             page.dimension(Q([lo[0], hi[1]]), Q([xsp, hi[1]]), 0.1, f"spar {xsp - lo[0]:.1f}")
         for p in _of(ctx["parts"], "rib_cap", kind=StockPart):  # The carbon on its edges
-            if p.name.startswith((f"rib_cap_{r['n']:02d}_", f"rib_joint_{r['n']:02d}")):
-                page.line(Q(np.asarray(p.path)[:, [0, 2]] / [1.0, np.asarray(r["pieces"][0].placement)[2, 1]]), color="#b03030" if "joint" in p.name else "k", lw=OUTLINE, zorder=6)
-        for (xt, wt), ht in zip(r["tabs"], r["tab_heights"]):
-            page.dimension(Q([xt + wt / 2, zb]), Q([xt + wt / 2, zb + ht]), -0.12, f"{ht:.1f}")
+            if p.name.startswith(f"rib_cap_{r['n']:02d}_"):
+                page.line(Q(np.asarray(p.path)[:, [0, 2]] / [1.0, np.asarray(r["pieces"][0].placement)[2, 1]]), color="k", lw=OUTLINE, zorder=6)
         x_cursor += need_w
         row_h = max(row_h, need_h)
     _riblet_table(params, ctx["parts"], pages, page, y_cursor - row_h - 0.1)
@@ -1441,8 +1419,7 @@ def sheet_tooling(params, perf, ctx):
     n, s = _choose((b2, te.max() - le.min()), (page.width - 0.8, 2.4))
     page.scale = f"1:{n:g} (plan)"
     page.heading("Tooling: the building board plan (overview; full size in templates/) and the jig parts",
-                 f"Plan at 1:{n:g}. Each rib stands on its two tabs on the board (z = {ribs[-1]['board_z']:.2f} in the wing "
-                 "half frame) at its station; the printed jig holds it there." if ribs else "")
+                 f"Plan at 1:{n:g}. Each rib lies in two printed seats, one behind the spar and one ahead of the trailing-edge strip." if ribs else "")
     origin = (EDGE + 0.4, page.top - 0.85 + s * le.min())
     P = _plan_view(page, params, origin, s)
     page.polygon(np.concatenate([P(le, y), P(te[::-1], y[::-1])]), fill="none", zorder=3)
@@ -1451,13 +1428,13 @@ def sheet_tooling(params, perf, ctx):
     for r in ribs:
         xr = wing.section(params, min(r["y"] / b2, 1))[0]
         page.line(P(np.array([xr[0], xr[-1]]), np.array([r["y"], r["y"]])), color="0.4", lw=THIN, zorder=4)
-        for xt, wt in r["tabs"]:
+        for a, b in r["seats"]:
             half = max(1.5, 0.02 / s)  # Drawn at least 0.02 in wide
-            page.polygon(P(np.array([xt - wt / 2, xt + wt / 2, xt + wt / 2, xt - wt / 2]),
+            page.polygon(P(np.array([a, b, b, a]),
                            r["y"] + np.array([-1, -1, 1, 1]) * half),
                          fill="k", lw=THIN, zorder=5)
     page.dimension(P(le.min(), 0), P(le.min(), b2), 0.3, f"{b2:.1f}")
-    page.text(P(te.max(), 0) + [0, -0.2], "black: jig tabs' feet on the board; gray: ribs; dash-dot: spar", size=FONT - 1)
+    page.text(P(te.max(), 0) + [0, -0.2], "black: the ribs' seats; gray: ribs; dash-dot: spar", size=FONT - 1)
     header = ["parts", "kind", "material", "size", "qty"]
     rows = [[_part_names(r["parts"]), r["kind"], r["material"], r["size_mm"], r["quantity"]] for r in bom.bom_rows(jig)]
     pages = [page]
@@ -1507,8 +1484,8 @@ def _sheet_joining(params, parts) -> list:
     pts = np.concatenate([v for v, _, _ in views])
     page = Page("Tooling: joining the halves", TABLOID, "")
     ribbed = params["wing_construction"] in RIBBED
-    how = ("The halves stand on their jig tabs: both root ribs' in the joining stand's pockets, the tip ribs' on the stands, at the\n"
-           f"dihedral ({params['wing_dihedral']:.2f} deg each side). A gap under a tab is twist. Cut the tabs off only when the joint has cured."
+    how = ("The halves stand in seats as the building jig's: both root ribs side by side in the joining stand, the tip ribs in the tip stands, at the\n"
+           f"dihedral ({params['wing_dihedral']:.2f} deg each side). A gap under one end of a rib is twist."
            if ribbed else
            f"The halves' datum planes lie on the V-blocks' top faces, at the dihedral ({params['wing_dihedral']:.2f} "
            "deg each side), meeting in the plane of symmetry; the tip stands carry them farther out.")
@@ -1531,21 +1508,12 @@ def _sheet_joining(params, parts) -> list:
             page.ax.add_collection(PolyCollection([M(verts[t]) for t in tris], facecolors="#bbbbbb", edgecolors="#bbbbbb",
                                                   linewidths=0.2, alpha=0.6, zorder=3))
         shown.append((F(verts[np.argmax(verts[:, 2])]), label.replace("\n", " ")))
-    if ribbed:  # The halves' undersides and the tabs' feet, as they stand
-        builtup = _lane("builtup")
-        g, zb = np.radians(params["wing_dihedral"]), builtup.board_z(params)
+    if ribbed:  # The halves, as they stand
+        g = np.radians(params["wing_dihedral"])
         b2 = params["span"] / 2 * MM
         for side in (1, -1):
             wing_line = [[0, side * (y * np.cos(g)), y * np.sin(g)] for y in (0.0, b2)]
             page.line(F(wing_line), lw=OUTLINE, zorder=5)
-            for tab in builtup.tabs(params):
-                y = tab["y"]
-                a = [0, side * (y * np.cos(g) - zb * np.sin(g)), y * np.sin(g) + zb * np.cos(g)]
-                b = [0, side * y * np.cos(g), y * np.sin(g)]
-                if y == 0:  # The root rib leans by the dihedral on the board: it stands upright here, beside its twin
-                    t = con.settings_of(params).rib_sheet * MM / 2
-                    a, b = [0, side * t, zb / np.cos(g)], [0, side * t, 0]
-                page.line(F([a, b]), color=DIM, lw=THIN * 1.5, zorder=5)
         y_, le, te = _outline_xy(params)
         for side in (1, -1):
             for x in (le, te):
@@ -1637,8 +1605,7 @@ def sheet_bom(params, perf, ctx):
             page.text((EDGE, bottom - 0.1), f"Total of the parts listed: {bom.total_mass(rows):.2f} g; of those that fly "
                       f"(not tooling): {flying:.2f} g", weight="bold")
             t = mass_totals(params, ctx["parts"])
-            page.text((EDGE, bottom - 0.1 - LINE), f"The {flying:.2f} g are as cut. As built they are the mass check's {t['cad_flown_g']:.2f} g: the ribs' jig tabs come off"
-                      + (f", and {t['sealer_g']:.2f} g of dope goes on the D-box" if t["sealer_g"] else ""))
+            page.text((EDGE, bottom - 0.1 - LINE), f"As built they are the mass check's {t['cad_flown_g']:.2f} g" + (f": {t['sealer_g']:.2f} g of dope goes on the D-box" if t["sealer_g"] else ""))
         pages.append(page)
     used, tools = ([[r["parts"], r["size_mm"], r["stock"]] for r in rows_] for rows_ in (bom.consumables(params), bom.tools(params)))
     note = f"For the flown parts, the spares, the trial root joint and the jig, with {bom.SPOILAGE:.0%} and at least one more for spoilage (judged), but for what is bought whole. Sizes [mm]."
@@ -1721,12 +1688,6 @@ def generic_mass_rows(params, parts) -> list:
     for p in parts:
         item = _model_item(p.group, kind)
         cad[item] = cad.get(item, 0.0) + p.mass() * bom.copies(p)
-    # The ribs fly without their jig tabs (cut off after building): less each tab, its width by its height from the
-    # board to the section's lower surface
-    for r in rib_rows(params, parts):
-        p = r["pieces"][0]
-        tabs = sum(w * h for (_, w), h in zip(r["tabs"], r["tab_heights"]))
-        cad["wing_ribs"] -= tabs * p.thickness * 1e-9 * p.density * bom.copies(p)
     rows = []
     for item in list(model) + [k for k in cad if k not in model]:
         mm, cc = model.get(item), cad.get(item)
@@ -1737,8 +1698,7 @@ def generic_mass_rows(params, parts) -> list:
 
 
 MASS_REASONS = dict(
-    wing_ribs="the CAD ribs are discrete (whole ribs at their stations, with their notches and seats; counted without "
-              "their jig tabs, which are cut off); the model's are continuous in the spacing (section area / s)",
+    wing_ribs="the CAD ribs are discrete (whole ribs at their stations, with their notches); the model's are continuous in the spacing (section area / s)",
     wing_riblets="discrete in CAD, round(s / riblet spacing) - 1 a bay; continuous in the model",
 )
 
@@ -1754,10 +1714,10 @@ def _why(row) -> str:
 def mass_totals(params: dict, parts: list) -> dict:
     """
     The package's mass totals [g], one source for the README, masses.txt, bom.csv and the drawings:
-    cad_flown_g, the CAD's flown parts as built (`mass_check_rows`' CAD column: the ribs with their jig tabs cut off,
+    cad_flown_g, the CAD's flown parts as built (`mass_check_rows`' CAD column:
     tooling and patterns left out); model_g, the mass model's all-up mass (`feather.mass`, glue and ballast
     included); and, to explain them, cad_as_cut_g, the flown parts as cut (`package.is_tooling` False; the BOM's
-    rows, the ribs with their tabs), and model_rows_g, the sum of `mass_check_rows`' model column; and cad_all_up_g,
+    rows), and model_rows_g, the sum of `mass_check_rows`' model column; and cad_all_up_g,
     the CAD's all-up mass: its flown parts, and the model's glue and ballast less the brace and the wing's screws, which the CAD
     draws and the model counts in its glue; and sealer_g, the dope on a bare D-box, in cad_flown_g but in no part.
     """
@@ -1784,8 +1744,8 @@ def mass_report(params: dict, parts: list) -> str:
     lines = [f"{'item'.ljust(w)}  {'CAD g':>9}  {'model g':>9}  CAD/model - 1"]
     lines += [f"{r[0].ljust(w)}  {r[1]:>9}  {r[2]:>9}  {r[3]}" for r in rows]
     lines.append(f"{'total'.ljust(w)}  {t['cad_flown_g']:9.3f}  {t['model_g']:9.3f}")
-    lines.append(f"CAD total: the flown parts as built. As cut (the BOM's rows, the ribs with their jig tabs) they weigh "
-                 f"{t['cad_as_cut_g']:.3f} g: {t['cad_as_cut_g'] - (t['cad_flown_g'] - t['sealer_g']):.3f} g of tabs and of whatever "
+    lines.append(f"CAD total: the flown parts as built. As cut (the BOM's rows) they weigh "
+                 f"{t['cad_as_cut_g']:.3f} g: {t['cad_as_cut_g'] - (t['cad_flown_g'] - t['sealer_g']):.3f} g more, for whatever "
                  f"the rows leave out; the D-box's sealer, {t['sealer_g']:.3f} g, is in the total and in no part.")
     lines.append(f"CAD all up: {t['cad_all_up_g']:.3f} g, the flown parts with the model's glue and ballast, less the brace and the wing's "
                  f"screws, which the model counts in its glue: {t['cad_all_up_g'] - t['model_g']:+.3f} g on the model's.")
@@ -1815,7 +1775,7 @@ def sheet_mass(params, perf, ctx):
     rows = mass_check_rows(params, ctx["parts"])
     page = Page("Mass and CG", LETTER, "none")
     page.heading("Mass and CG: the drawn parts against the mass that the design was sized with, item by item",
-                 "Model: the design's own estimate of each item, from its size along the span.\nCAD: the drawn parts, both halves; the ribs less their jig tabs. Blank: not in that source.")
+                 "Model: the design's own estimate of each item, from its size along the span.\nCAD: the drawn parts, both halves. Blank: not in that source.")
     cad_total = sum(float(r[1]) for r in rows if r[1])
     model = d.make_design(params).mass_props_TOGW
     shown = [["\n".join(textwrap.wrap(PLAIN.get(r[0], r[0]), 44)), *r[1:4]] for r in rows]
@@ -1904,7 +1864,7 @@ def sheet_notes(params, perf, ctx):
         mats.append(f"Foam {sv.foam} {hw.foam_cores[sv.foam]['density']:.0f} kg/m^3; skin one ply of {bom.cloth('carbon_tissue' if kind == chr(66) + chr(39) else 'glass', full=True)}, "
                     f"{sv.skin['areal_density'] * 1e3:.0f} g/m^2 and {sv.skin['thickness'] * MM:.3g} mm as cured")
     adhesives = ["Thin CA: caps to web, ribs to caps, rib caps; aliphatic (Titebond) for balsa joints" + (" and the D-box's sheets" if kind in ("A", "A'") else ""),
-                 f"Slow epoxy, abraded surfaces: the dihedral brace to the caps, whose bond carries the wing ({_lane('builtup').brace_note(params)})" + ("; and the bottom rib caps' front ends to the joint strips" if kind in ("A", "A'") else ""),
+                 f"Slow epoxy, abraded surfaces: the dihedral brace to the caps, whose bond carries the wing ({_lane('builtup').brace_note(params)})",
                  *(["Laminating epoxy for the skins" + (" (vacuum-bagged on Mylar)" if kind not in RIBBED else "")] if skin or kind in FOAM else []),
                  *([f"Heat-activated adhesive under the film (its {hw.mylar_adhesive_areal_density * 1e3:.0f} g/m^2 is in the film's mass)"] if kind in RIBBED else [])]
     if kind in ("A", "A'"):
@@ -1916,8 +1876,7 @@ def sheet_notes(params, perf, ctx):
         check.insert(k + 1, ["a push on a wing's tip, up or down", f"{repairs.rounded(q['tip'])} g break the outer spar, {repairs.rounded(q['root'])} g the root joint", "computed, from the spar's and the joint's own margins", "never lift or press it by a tip"])
     judged = [head := _columns([["what", "value", "why", "what to do"]], widths)[0], *_columns(check, widths)]
     if ctx["standin"]:
-        judged.append(f"Stand-in parts (feather.drawings.standin; the CAD lanes' modules absent): tabs {standin.TAB_WIDTH:g} mm "
-                      f"wide at {standin.TAB_X[0]:.0%} and {standin.TAB_X[1]:.0%} chord (H: 15% and 85% of the tail); no "
+        judged.append("Stand-in parts (feather.drawings.standin; the CAD lanes' modules absent): no "
                       "notches or seats. NOT FOR BUILDING.")
     pages = [page]
     y = page.top - 0.5

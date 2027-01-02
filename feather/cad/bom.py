@@ -19,10 +19,10 @@ from feather import geometry as geo
 from feather import hardware as hw
 from feather.cad.parts import FlatPart, SolidPart, StockPart
 
-BALSA_LENGTH = 914.0  # [mm] Of balsa sheet and strip as sold, 36 in
+BALSA_LENGTH = hw.balsa_sheet_length * 1e3  # [mm]
 CARBON_LENGTH = 1000.0  # [mm] Of carbon strip and rod as sold (judged: the usual length)
 SPOILAGE = 0.25  # Of sheets, strips and cloth bought beyond what the parts take, at least one of each (judged)
-EDGE_WEIGHT = 15.0  # [g] On the trailing edge at a rib while the bottom caps' glue cures (judged: enough to seat a tail on its rest; under a third of what breaks the weakest, `repairs.rib_loads`)
+EDGE_WEIGHT = 15.0  # [g] On the trailing edge at a rib while the glue sets there (judged: enough to seat a tail on its rest; under a third of what breaks the weakest, `repairs.rib_loads`)
 KERF = 2.0  # [mm] Lost at each cut of a strip (judged)
 COLUMNS = ("group", "parts", "use", "kind", "material", "stock", "size_mm", "quantity", "mass_each_g", "mass_total_g")
 
@@ -69,14 +69,14 @@ def consumables(params) -> list[dict]:
     skin = hw.vtail_skins.get(params.get("vtail_skin"))
     splices = builtup.te_splices(params)
     out = [("thin CA", "caps to web and ribs, rib caps, the pushrods' ends over their thread, the boom's ends", "one 10 g bottle"),
-           ("slow epoxy, 30 min or more", "brace, root ribs, " + ("TE splices, " if splices else "") + ("bottom rib caps' front ends, " if built_up else "") + "pylon and block, the spinner on the motor's shaft, tail's adapter, horns, rod guides", "2 x 15 g")]
+           ("slow epoxy, 30 min or more", "brace, root ribs, " + ("TE splices, " if splices else "") + "pylon and block, the spinner on the motor's shaft, tail's adapter, horns, rod guides", "2 x 15 g")]
     if (filler := builtup.web_filler(params)[2]) > 0:
         out.append(("microballoons", f"thicken the epoxy that fills between the caps beyond the web's wedge: {filler * 1e3:.2f} g with it stays on", "a spoonful"))
     if built_up:
         out += [("aliphatic wood glue", "D-box sheets and balsa joints", "about 10 g"),
                 ("clear nitrate dope and its thinner, 1:1", f"seals the bare D-box: {builtup.sealer_mass(params) * 1e3:.1f} g stays on",
                  "50 ml"),
-                ("packing tape, 50 mm", "on the cradles' tops: glue lets go", "3 m")]
+                ("packing tape, 50 mm", "in the cradles' troughs: glue lets go", "3 m")]
     if ribbed:
         out += [("heat-activated film adhesive (brush-on)", f"the film's frame, and a thin line on every rib's top cap ({builtup.film_line_mass(params) * 1e3:.2f} g there)" + (" and every bottom rib cap" if kind == "A'" else ""), "30 ml"),
                 ("low-tack tape, 12 mm", "holds sheets, plan and jig", "one roll")]
@@ -90,7 +90,7 @@ def consumables(params) -> list[dict]:
         a, b = 2 * wing_mount.block_half[1] + 10, 2 * (block["x_spar"] - block["x_front"] + 20) + 10
         out.append(("thin release film, 0.01 mm", "one wrap round the dummy brace, one round its block; no wax near the joint", f"{np.ceil(max(w, a) / 10) * 10:.0f} x {np.ceil((h + b) / 10) * 10:.0f} mm"))
     out += [("sewing thread, polyester", "binds the wires on the pushrods' ends; the boom's two ends, in the motor mount and the tail adapter", "2 m"),
-            (f"double-sided foam tape, {geo.pod_brick_tape * 1e3:g} mm", "brick on its tray: its solder joints sink into it" + (f"; slips under the bottom rib caps' ends{' and TE splices' if splices else ''} while they cure" if ribbed else ""), "300 x 20 mm" if ribbed else "30 x 20 mm"),
+            (f"double-sided foam tape, {geo.pod_brick_tape * 1e3:g} mm", "brick on its tray: its solder joints sink into it" + ("; slips under the TE splices while they cure" if splices else ""), "60 x 20 mm" if splices else "30 x 20 mm"),
             ("solder, 0.5 mm, with flux", "the motor's three leads to the brick; the brick's plug", "a little"),
             ("abrasive paper, 120 and 240", "bonds abraded, the brace's among them; bevels (wear a mask: carbon dust)", "2 sheets each"),
             ("alcohol (isopropyl), lint-free cloth", "wipes the carbon and the aluminium before they are glued", "50 ml")]
@@ -215,9 +215,11 @@ def stock_to_buy(params, parts) -> list[dict]:
     for mat in nesting.nest(with_spare_ribs(parts)):
         narrow[mat.material, mat.thickness] = narrow.get((mat.material, mat.thickness), 0) + sum(any(p.sheet == k for p in mat.placed) for k, w in enumerate(nesting.SHEETS) if w < max(nesting.SHEETS))
         sheets[mat.material, mat.thickness] = sheets.get((mat.material, mat.thickness), 0) + mat.sheets_used()
+    by_hand = [p for p in parts if isinstance(p, FlatPart) and p.group in nesting.BY_HAND]
     for (material, t), n in sheets.items():
+        long = sum(copies(p) for p in by_hand if p.material == material and abs(p.thickness - t) < 0.01)  # One of each sheet
         covers([p for p in flown if isinstance(p, FlatPart) and p.material == material and abs(p.thickness - t) < 0.01])
-        out.append((f"{material} sheet, {t:.2f} mm (1/{round(25.4 / t)} in)", f"{hw.balsa_sheet_width * 1e3:.0f} x {BALSA_LENGTH:.0f}", f"the mats take {n} sheets, cut to {hw.cricut_wood[1] * 1e3:.0f}" + (f", {narrow[material, t]} of them also to {min(nesting.SHEETS) * 1e3:.0f} wide" if narrow[material, t] else ""), _with_spare(n)))
+        out.append((f"{material} sheet, {t:.2f} mm (1/{round(25.4 / t)} in)", f"{hw.balsa_sheet_width * 1e3:.0f} x {BALSA_LENGTH:.0f}", (f"{long} for the D-box, each cut by hand in one length; " if long else "") + f"the mats take {n} sheets, cut to {hw.cricut_wood[1] * 1e3:.0f}" + (f", {narrow[material, t]} of them also to {min(nesting.SHEETS) * 1e3:.0f} wide" if narrow[material, t] else ""), _with_spare(n + long)))
     ### Strips and rods
     strips = {}
     for p in covers([p for p in flown if isinstance(p, StockPart) and p.material in ("balsa", "carbon") and p.group != "fastening" and p.stock]):
@@ -328,12 +330,12 @@ def tools(params) -> list[dict]:
         out[1:1] = [("Cricut Maker with its knife blade", "the balsa (cut/)", "mat 12 x 24 in"),
                     (f"{jig.nose_drill(params):.1f} mm drill", "its shank tries the nose gauges' slots", "one"),
                     ("sandbags, 0.5 kg, long and thin", "press the D-box into its cradle, end to end", f"{half / 100:.0f}"),
-                    (f"small weights, {EDGE_WEIGHT:g} g each (sand in twists of film)", "the trailing edge on its rest, one at each rib, while the bottom caps' glue cures", f"{len(builtup.rib_stations(params))}"),
+                    (f"small weights, {EDGE_WEIGHT:g} g each (sand in twists of film)", "the trailing edge on its rest, one at each rib, while the glue sets there", f"{len(builtup.rib_stations(params))}"),
                     ("two light sticks, 300 mm", "show the D-box's twist: weigh them", "2")]
     if ribbed:
         out += [("covering iron and its thermometer", "tacks and shrinks the film", "one"),
                 ("towels, a sheet of card", "under the wing and over the jig, which softens near 60 C, while the film is ironed", "2, 1"),
-                ("soft foam blocks, 60 mm and offcuts to press the rib caps; clothes-pegs; an M3 x 20 steel screw, its nut and washer", "the joined wing's rests; the root ribs; the proof load hangs from it", "4, 4, 1")]
+                ("soft foam blocks, 60 mm; clothes-pegs; an M3 x 20 steel screw, its nut and washer", "the joined wing's rests; the root ribs; the proof load hangs from it", "4, 4, 1")]
     if built_up:
         wide, long, high = jig.box_size(params)
         out += [("box for the airplane, of corrugated plastic or card", "carries it", f"inside {wide:.0f} x {long:.0f} x {high:.0f} mm"),
@@ -422,8 +424,8 @@ def write_csv(rows, path, totals: dict = None, used_up=()) -> Path:
             w.writerow({**r, "mass_each_g": f"{r['mass_each_g']:.3f}", "mass_total_g": f"{r['mass_total_g']:.3f}"})
         w.writerows(used_up)
         total = [] if totals is None else [
-            ("flown rows, as cut (the ribs with their jig tabs)", total_mass(rows, "flown")),
-            ("flown, as built (the tabs cut off, a bare D-box sealed): the CAD mass of masses.txt and README.txt", totals["cad_flown_g"]),
+            ("flown rows, as cut", total_mass(rows, "flown")),
+            ("flown, as built (a bare D-box sealed): the CAD mass of masses.txt and README.txt", totals["cad_flown_g"]),
             ("the mass model's all-up mass (glue and ballast included)", totals["model_g"])]
         for what, g in total:
             w.writerow(dict(group="TOTAL", parts=what, use="flown", mass_total_g=f"{g:.3f}"))

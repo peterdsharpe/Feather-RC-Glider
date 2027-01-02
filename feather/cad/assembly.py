@@ -199,28 +199,16 @@ def part_shape(part) -> cq.Shape:
     return part.shape.val() if hasattr(part.shape, "val") else part.shape
 
 
-def without_tabs(part: FlatPart) -> FlatPart:
-    """A rib without its jig tabs, as it flies: cut along its `marks`."""
-    outline = onp.asarray(part.outline, dtype=float)
-    for mark in part.marks:
-        tab = (outline[:, 0] > mark[0, 0] - 1e-6) & (outline[:, 0] < mark[-1, 0] + 1e-6) & (outline[:, 1] < onp.interp(outline[:, 0], *mark.T) - 1e-4)
-        if tab.any() and not tab.all():
-            start = int(onp.argmax(tab & ~onp.roll(tab, 1)))
-            outline, tab = onp.roll(outline, -start, axis=0), onp.roll(tab, -start)
-            outline = onp.vstack([mark, outline[~tab]])  # The outline runs counterclockwise, so aft along the lower edge
-    return dataclasses.replace(part, outline=outline)
-
-
 def placed(params: dict, part) -> list:
     """
     The part's instances in the airplane's frame [mm]: [(name, shape)]. A wing-half part goes on the right half,
     turned about the root's leading edge (the x axis) by the dihedral, and its mirrored twin on the left; an
     airplane-frame part stays as it is (with its twin mirrored, if it has one); a part in its own frame is not
-    placed. The ribs fly without their jig tabs.
+    placed.
     """
     if part.frame == "own":
         return []
-    shape = part_shape(without_tabs(part) if part.group == "rib" else part)
+    shape = part_shape(part)
     if part.frame == "wing_half":
         shape = shape.rotate(cq.Vector(0, 0, 0), cq.Vector(1, 0, 0), params["wing_dihedral"])
     elif part.frame != "airplane":

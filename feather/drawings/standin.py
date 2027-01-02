@@ -16,8 +16,6 @@ from feather.cad import builtup, wing
 from feather.cad.parts import FlatPart, SolidPart, StockPart
 
 MM = 1e3
-TAB_WIDTH = 6.0  # [mm] of each jig tab along the chord (judged, stand-in)
-TAB_X = (0.12, 0.85)  # Chord fractions of the two jig tabs' centers (judged, stand-in); H: within its tail
 
 
 def half_span(params: dict) -> float:
@@ -36,9 +34,9 @@ def _section(params, y):
 
 
 def board_z(params: dict) -> float:
-    """[mm] the lowest point of any rib less the tab height (lane cad-builtup's rule)."""
+    """[mm] the lowest point of any rib less the room under it (`builtup.board_z`'s rule)."""
     low = min(_section(params, y)[2].min() for y in rib_stations(params))
-    return float(low - con.settings_of(params).rib_tab_height * MM)
+    return float(low - builtup.BOARD_ROOM)
 
 
 def _model(params, y):
@@ -58,8 +56,8 @@ def _scalar(a):
     return float(np.ravel(a)[0])
 
 
-def rib_outline(params, y, bz):
-    """(N, 2) in (x, z) [mm], counterclockwise: the section (H: aft of the web) with two tabs down to `bz`."""
+def rib_outline(params, y):
+    """(N, 2) in (x, z) [mm], counterclockwise: the section (H: aft of the web)."""
     x, zu, zl = _section(params, y)
     kind = params["wing_construction"]
     x0 = x[0]
@@ -68,18 +66,7 @@ def rib_outline(params, y, bz):
     keep = x >= x0
     xs = np.concatenate([[x0], x[keep]])
     lo, hi = np.interp(xs, x, zl), np.interp(xs, x, zu)
-    pts = []
-    tabs = [x0 + f * (x[-1] - x0) for f in ((0.15, 0.85) if kind == "H" else TAB_X)]
-    for xi, zi in zip(xs, lo):
-        for t in tabs:
-            a, b = t - TAB_WIDTH / 2, t + TAB_WIDTH / 2
-            if pts and pts[-1][0] < a <= xi:
-                za, zb = np.interp(a, x, zl), np.interp(b, x, zl)
-                pts += [(a, za), (a, bz), (b, bz), (b, zb)]
-        if not any(t - TAB_WIDTH / 2 <= xi <= t + TAB_WIDTH / 2 for t in tabs):
-            pts.append((xi, zi))
-    pts += list(zip(xs[::-1], hi[::-1]))
-    out = np.array(pts, dtype=float)
+    out = np.array([*zip(xs, lo), *zip(xs[::-1], hi[::-1])], dtype=float)
     keep = np.concatenate([[True], np.linalg.norm(np.diff(out, axis=0), axis=1) > 1e-6])
     out = out[keep]
     if np.linalg.norm(out[0] - out[-1]) < 1e-6:
@@ -112,10 +99,9 @@ def parts(params: dict) -> list:
     b2 = half_span(params)
     spar = lambda e: float(geo.spar_x(params, e)) * MM  # noqa: E731
     if kind in ("A", "A'", "H"):
-        bz = board_z(params)
         for i, y in enumerate(rib_stations(params)):
             out.append(FlatPart(name=f"rib_{i:02d}", group="rib", material="balsa", thickness=sv.rib_sheet * MM,
-                                density=hw.balsa_density, outline=rib_outline(params, y, bz), grain=(1.0, 0.0),
+                                density=hw.balsa_density, outline=rib_outline(params, y), grain=(1.0, 0.0),
                                 label=f"R{i}", placement=_placement_rib(y)))
         te = hw.cap_stocks[sv.te_strip]
         path = np.array([[float(wing.x_trailing_edge(params, e)) - te["width"] * MM / 2, e * b2, 0] for e in eta])

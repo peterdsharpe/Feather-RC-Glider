@@ -322,7 +322,7 @@ def root_block(params: dict) -> cq.Workplane:
     behind = cq.Workplane("XZ", origin=(0, 50, 0)).polyline([tuple((p + a * up + b * aft)[[0, 2]]) for a, b in ((-60, 0), (-60, 60), (60, 60), (60, 0))]).close().extrude(100)
     body = body.cut(behind)
     for k, screw in screws.items():
-        x, r, (d_head, k_head) = s[f"x_{k}"], screw["d"] / 2 + 0.05, screw["head"]
+        x, r, d_head = s[f"x_{k}"], screw["d"] / 2 + 0.05, screw["head"][0]
         body = body.cut(cq.Workplane("XY", origin=(x, 0, -50)).circle(r).extrude(100))
         body = body.cut(cq.Workplane().add(cq.Solid.makeCone(r, d_head / 2 + 0.1 + 3.0, d_head / 2 + 0.1 + 3.0 - r, cq.Vector(x, 0, s["z_head"][k] - d_head / 2 - 0.1 + r))))
     return cq.Workplane().add(max(body.solids().vals(), key=lambda q: q.Volume()))

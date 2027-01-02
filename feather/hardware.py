@@ -541,9 +541,9 @@ rib_cap_thickness_min = 0.1e-3
 # rib tails in practice run to about a millimetre at the trailing-edge stock.
 rib_tail_depth_min = 1.0e-3
 # Behind the spar, over which an open bottom's rib turns from the airfoil's lower side into its own even fall in depth
-# (`constructions.rib_edge`): judged, as short as keeps the pull of the joint strip that bends with it at half its glue's strength (`structures.rib_joints`)
+# (`constructions.rib_edge`): judged, as short as keeps the pull of the rib cap that bends with it at half its glue's strength (`structures.rib_joints`)
 rib_edge_bend = 6e-3
-rib_joint_lap = 4e-3  # Of a bottom rib cap on its joint strip, or as much as the front jig tab leaves (feather/cad/builtup.py; `structures.rib_beams` checks it)
+rib_cap_ramp = 8e-3  # Behind the spar, over which the rib caps come out from under the D-box's sheets (feather/cad/builtup.py): judged, a slope of 1:30 (`structures.rib_joints` checks it)
 # The plate that joins the wing's halves, on edge between the spar caps (feather/cad/builtup.py, where each is explained; all judged)
 # 7075-T6 aluminium (as rolled plate, T651), alike in every direction: the brace is a shallow V, whose arms run some 13 deg off any one line. A 0/90 carbon plate has
 # 500 MPa along its fibres and some 320 there (Tsai-Hill, with 85 MPa of shear between them: judged). The least that AMS-QQ-A-250/12 asks of plate 1/4 to 1/2 in thick is
@@ -590,6 +590,7 @@ balsa_rolling_shear_modulus = 0.005 * balsa_youngs_modulus  # As the strength, f
 balsa_sheet_stocks = tuple(k / 64 * u.inch for k in (1, 2, 3, 4, 6))
 # The V-tail cores' thicknesses, as they are sold [m]: Rohacell 31's judged to be as IG 51's
 vtail_core_stocks = dict(rohacell=(1.0e-3, 1.5e-3, 2.0e-3, 3.0e-3), balsa=balsa_sheet_stocks[1:])
+balsa_sheet_length = 0.914  # Of balsa sheet and strip as sold, 36 in [m]
 balsa_sheet_width = 4 * u.inch
 cutting_mat = (12 * u.inch, 24 * u.inch)  # Cricut's long mat: three 4 in sheets side by side, cut to 24 in
 # What its knife blade cuts of that mat (feather/cad/nesting.py; the hours model, `constructions.build`, counts the whole mat):

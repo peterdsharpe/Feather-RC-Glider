@@ -15,13 +15,13 @@ GROUPS = {"wing": "Wing", "tail": "Tail", "control": "Control and radio", "propu
 # The mass model's items (`feather.mass`): group, its parts in the CAD (group/name of the bill's rows), the step that builds it in (of `drawings.sequence`), its sheets
 # (their titles), whether the table of what sizes the structure has it, and its decisions (`feather.review.decisions`)
 ITEMS = {
-    "wing_spar_caps": ("wing", r"spar_cap/", r"^Glue the bottom spar cap", (r"Spar schedule", r"Detail: root joint"), True, ("spar", "spar-position")),
+    "wing_spar_caps": ("wing", r"spar_cap/", r"^Slide the bottom spar cap", (r"Spar schedule", r"Detail: root joint"), True, ("spar", "spar-position")),
     "wing_web": ("wing", r"web/", r"^Glue the web pieces", (r"Spar schedule", r"Section at the root"), True, ("spar",)),
     "wing_dbox": ("wing", r"dbox/", r"^Bottom D-box sheets first", (r"Section at the root", r"Wing half plan"), True, ("dbox",)),
     "wing_leading_edge": ("wing", r"le_strip/", r"^Glue the LE strip", (r"Detail: edge strips",), False, ("airfoils",)),
-    "wing_ribs": ("wing", r"rib/", r"^Only then glue the tails", (r"^Ribs, full size",), True, ("ribs", "rib-bays")),
+    "wing_ribs": ("wing", r"rib/", r"^Then glue the tails", (r"^Ribs, full size",), True, ("ribs", "rib-bays")),
     "wing_riblets": ("wing", r"riblet/", r"^Glue in the riblets", (r"Wing half plan",), False, ("rib-bays",)),
-    "wing_rib_caps": ("wing", r"rib_cap/", r"^Glue the top rib caps", (r"Detail: rib joint",), True, ("ribs",)),
+    "wing_rib_caps": ("wing", r"rib_cap/", r"^Cut two rib caps", (r"Detail: rib joint",), True, ("ribs",)),
     "wing_trailing_edge": ("wing", r"te_strip/", r"^Cut the TE strip", (r"Detail: edge strips",), True, ("trailing-edge",)),
     "wing_covering": ("wing", r"film/", r"^Cover the top aft", (r"Wing half plan",), True, ("film", "open-bottom")),
     "vtail": ("tail", r"(vtail_panel|vtail_skin|hinge)/", r"^Cut a .* blank for each panel", (r"V-tail panel",), True, ("vtail-panels", "vtail-shape", "vtail")),
@@ -188,9 +188,9 @@ def data(params: dict, perf: dict, page: dict, saved: dict | None) -> dict:
     brace, small = (sum(1e-3 * pk["bom"][k]["mass_total_g"] for k in by["glue"]["bom"] if pk["bom"][k]["group"] == g) for g in ("brace", "fastening"))
     middle = (params["x_nose"] + params["wing_chords"][0]) / 2
     tip = geo.wing_leading_edge_x(params, params["wing_chords"][-1], 1.0) + params["wing_chords"][-1]
-    sealer, tabs = 1e-3 * pk["totals"]["sealer_g"], 1e-3 * (pk["totals"]["cad_as_cut_g"] - pk["totals"]["cad_flown_g"] + pk["totals"]["sealer_g"])
+    sealer = 1e-3 * pk["totals"]["sealer_g"]
     at = lambda q: (q["x"], 0, q["z"])  # noqa: E731
-    undrawn = [(sealer, at(by["wing_dbox"]["cad"])), (-tabs, at(by["wing_ribs"]["cad"])), (left["glue in the wing"], wing), (max(hw.wing_joint_mass[params["wing_construction"]] - brace, 0), (params["wing_chords"][0] / 2, 0, 0)),
+    undrawn = [(sealer, at(by["wing_dbox"]["cad"])), (left["glue in the wing"], wing), (max(hw.wing_joint_mass[params["wing_construction"]] - brace, 0), (params["wing_chords"][0] / 2, 0, 0)),
                (max(SMALL_PARTS - small, 0), (middle, 0, geo.boom_z(params))), (hw.wear_tape_masses["tail"], (params["x_tail"], 0, geo.boom_z(params))), (hw.wear_tape_masses["tips"], (tip, 0, by["wing_trailing_edge"]["z"])),
                (pieces["vtail"][2][1] - sum(1e-3 * r["mass_total_g"] for _, r in flown if r["group"] == "hinge"), at(by["vtail"])), (max(by["linkages"]["mass"] - by["linkages"]["cad"]["mass"], 0), at(by["linkages"]["cad"]))]
     drawn = _sum([(q["cad"]["mass"], at(q["cad"])) for q in items if q["cad"]] + undrawn)
