@@ -189,7 +189,7 @@ def judged_constants(kind: str, standin_parts: bool = False) -> list[tuple[str, 
 # The judged numbers that whoever builds or flies the airplane can measure or act on, for the notes; the others stay in the code. (module, name),
 # what it is, its value as text (from the source's), why that, what to do about it
 TO_CHECK = (
-    ("cad.tail", "servo_stroke", "the servos' stroke, at the least", lambda v: f"{v:g} mm, assumed", "not published; Spektrum's like it give 7 to 9", "measure it: the bench tests say how much the tail needs"),
+    ("hardware", "servo_stroke", "the servos' stroke, at the least", lambda v: f"{v * MM:g} mm, assumed", "not published; Spektrum's like it give 7 to 9", "measure it: the bench tests say how much the tail needs"),
     ("cad.pod", "yoke_bell_gap", "round the motor's bell and ahead of it, in the spinner", lambda v: f"{v[0]:g} and {v[1]:g} mm", "the bell's shape is not published", "turn the spinner on the shaft by hand before you glue it"),
     ("cad.pod", "motor_bolt_length", "the motor's bolts, under the head", lambda v: f"{v:g} mm", "a longer one can touch the windings", "measure the depth of the motor's holes"),
     ("cad.pod", "antenna", "the receiver's antenna", lambda v: f"{v['length']:g} mm", "a quarter wave at 2.4 GHz; not published", "measure it; never cut it"),
@@ -209,7 +209,7 @@ TO_CHECK = (
     ("cad.pod", "plug", "the battery's two plugs, joined", lambda v: " x ".join(f"{q:g}" for q in v["size"]) + " mm", "each from its seller's page; how deep they join is a guess", "they must lie in the scoop, clear of the hatch"),
     ("cad.tail", "LAYUP_PRESSURE", "on the tail's skins while they cure", lambda v: f"{round(v / hw.g / 10, -1):.0f} g on each cm^2", "a guess", "weigh the books; try it on an offcut"),
     ("cad.tail", "hinge_gap", "between tail and ruddervator", lambda v: f"{v:g} mm", "the tape bridges it", "the ruddervator must fall freely"),
-    ("cad.tail", "hole_play", "a hole wider than the wire in it", lambda v: f"{v:g} mm", "the tail's free play comes from it", "drill to the wire; no shake"),
+    ("hardware", "hole_play", "a hole wider than the wire in it", lambda v: f"{v * MM:g} mm", "the tail's free play comes from it", "drill to the wire; no shake"),
     ("cad.tail", "trim_step", "a click of trim moves the rod", lambda v: f"{v:g} mm", "0.5% of the servos' stroke", "watch a ruddervator over 10 clicks"),
     ("cad.tail", "adjuster_range", "what the front wire's V gives", lambda v: f"{v:g} mm either way", "a guess", "try it on a spare wire first"),
 )
