@@ -746,7 +746,9 @@ def _first_flight(params, perf, hands_off=None) -> list:
     first, lim = first_trim(params, perf, hands_off), flight_limits(params, perf)
     speed, reach, clicks = first["speed"], HAND * first["LD"], max(1, round(1.0 / trim_clicks(params, perf)["step"]))
     slow, quick = (MARKS / (k * speed) for k in (0.93, 1.07))
-    pull = f" Full up elevator: until the wing has flown, only under {lim['gentle']:.1f}, where the D-box's sheet stays flat; over {lim['maneuvering']:.1f}, never, and calm air only." if np.isfinite(lim["maneuvering"]) else ""
+    # Only the limits that lie below the speed never to exceed
+    first_pulls = f"until the wing has flown, only under {lim['gentle']:.1f}, where the D-box's sheet stays flat; " if lim["gentle"] < lim["never"] else ""
+    pull = f" Full up elevator: {first_pulls}" + (f"over {lim['maneuvering']:.1f}, never, and " if lim["maneuvering"] < lim["never"] else "") + "calm air only."
     mix, power, gusts = (hands_off or {}).get("mix"), (hands_off or {}).get("first"), " or in 4 m/s of wind" if hands_off and not hands_off["climb60"]["wind_4"][0] else ""
     return out + [
         f"Wait for calm air, over long grass, some {FIELD:.0f} m clear all round: smoke drifts, leaves hang still. Pass: wind at most {WIND * speed:.1f} m/s, half the glide's speed (judged).",

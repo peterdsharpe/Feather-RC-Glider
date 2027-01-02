@@ -593,7 +593,8 @@ def test_the_first_flights_take_the_simulator_s_trims():
     full = structures.full_elevator(d.make_design(params))
     sheet = np.asarray(structures.construction_margins(d.make_design(params), perf)["margins"]["dbox_buckling_1g"])
     assert np.interp(lim["gentle"], full["speed"], full["load_factor"]) == pytest.approx(1 / np.max((1 - sheet) / (1 + sheet)), rel=0.05) and lim["gentle"] < lim["maneuvering"]
-    assert any(f"only under {lim['gentle']:.1f}" in s and f"over {lim['maneuvering']:.1f}, never" in s for s in text)
+    told = next(s for s in text if "Full up elevator: " in s)
+    assert (f"only under {lim['gentle']:.1f}" in told) == (lim["gentle"] < lim["never"]) and (f"over {lim['maneuvering']:.1f}, never" in told) == (lim["maneuvering"] < lim["never"])  # No limit above the speed never to exceed
     mark = next(s for s in text if s.startswith("Write on the wing how fast"))
     rise = 300 * np.radians(sequence.box_twist(params)["twist"])
     assert f"{speeds[0]:.1f} m/s up to {rise / shares[0]:.0f} mm" in mark and all(f"{v:.1f} at {rise / share:.0f}" in mark for share, v in lim["measured"][1:])

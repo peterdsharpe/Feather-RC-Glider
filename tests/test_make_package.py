@@ -652,12 +652,12 @@ def test_analyses_follow_the_design_s_own_speeds(saved):
 
 def test_full_elevator_reaches_the_limit_load_at_the_maneuvering_speed():
     dsn = d.make_design(d.load_params(ROOT / "tests" / "data" / "A_h1_b4_x.json"))
-    coarse = structures.full_elevator(dsn, speeds=[3.0, 4.0, 5.0, 6.0])
+    coarse = structures.full_elevator(dsn, speeds=[4.0, 5.0, 6.0, 7.0, 8.0])
     assert np.all(np.diff(coarse["load_factor"]) > 0)
     speed = coarse["maneuvering_speed"]
-    assert 4 < speed < 5  # Between the two speeds whose loads stand on either side of the limit
+    assert 6 < speed < 7  # Between the two speeds whose loads stand on either side of the limit
     assert structures.full_elevator(dsn, speeds=[speed])["load_factor"][0] == pytest.approx(structures.N_LIMIT_MIN, rel=0.01)
-    assert np.isnan(structures.full_elevator(dsn, speeds=[2.0, 3.0])["maneuvering_speed"])  # Never past it
+    assert np.isnan(structures.full_elevator(dsn, speeds=[3.0, 4.0])["maneuvering_speed"])  # Never past it
 
 
 def test_dive_twist_is_each_dive_s_own():

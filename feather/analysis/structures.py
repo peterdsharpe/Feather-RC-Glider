@@ -97,21 +97,24 @@ def full_elevator(dsn: d.Design, speeds=None) -> dict:
     The load factor that full up elevator (`geometry.ruddervator_travel`) can pull, by airspeed, and the maneuvering speed: the
     fastest [m/s] at which it stays within the spar's limit, `N_LIMIT_MIN`. Below that speed the wing stalls first.
 
-    Quasi-steady, without the pitch rate's relief: the airplane pitches up as long as its moment about the CG is nose-up, so
-    the load is the most lift on the way to the angle of attack where it balances, or to the stall if it balances nowhere
-    before it. AeroBuildup on the undeformed wing. `speeds` [m/s]: where to compute it (default 2 to 12). Returns 'speed' and 'load_factor' (arrays), and 'maneuvering_speed' (NaN if none of the speeds is past it).
+    Quasi-steady: the airplane pitches up as long as its moment about the CG is nose-up, so the load is the most lift on the way to the angle of attack where it
+    balances, or to the stall if it balances nowhere before it. A load factor n bends the path up at (n - 1) g / V, and the tail of so light and slow an airplane meets the air
+    from below by that rate times its arm over the speed: that pitch rate, which each angle's own lift gives, takes half to two thirds off the load. The simulator's pull-ups, with
+    the servo's speed and the flexing wing, peak lower still. AeroBuildup on the undeformed wing. `speeds` [m/s]: where to compute it (default 2 to 12). Returns 'speed' and 'load_factor' (arrays), and 'maneuvering_speed' (NaN if none of the speeds is past it).
     """
     speeds = np.arange(2.0, 12.01, 0.5) if speeds is None else np.array(speeds, dtype=float)
     mass_props = dsn.mass_props_TOGW
     airplane = dsn.airplane.with_control_deflections(deflections_deg={"Elevator": -geo.ruddervator_travel(dsn.params)})
     airplane.xyz_ref = list(mass_props.xyz_cg)
-    alpha = np.arange(-6.0, 21.0, 0.5)
+    alpha, loads = np.arange(-6.0, 21.0, 0.5), np.linspace(0.0, 20.0, 21)  # [g] The rate's, of which the load that it leaves is found
+    A, N = np.meshgrid(alpha, loads)
     load_factor = []
     for speed in speeds:
-        aero = transition.wing_analysis(dsn.params)(airplane, asb.OperatingPoint(velocity=speed, alpha_deg=alpha)).run()
-        balanced = np.flatnonzero(np.array(aero["Cm"]) <= 0)
-        end = balanced[0] + 1 if len(balanced) else len(alpha)
-        load_factor.append(float(np.max(np.array(aero["L"])[:end])) / (float(mass_props.mass) * hw.g))
+        aero = transition.wing_analysis(dsn.params)(airplane, asb.OperatingPoint(velocity=speed, alpha_deg=A.ravel(), q=(N.ravel() - 1) * hw.g / speed)).run()
+        lift, moment = (np.reshape(np.array(aero[k]), A.shape) for k in ("L", "Cm"))
+        pulled = np.array([np.max(row[: (np.append(np.flatnonzero(m <= 0), len(alpha) - 1)[0]) + 1]) for row, m in zip(lift, moment)]) / (float(mass_props.mass) * hw.g)
+        k = np.flatnonzero(pulled <= loads)[0]  # The first rate that leaves no more load than makes it, and the one before
+        load_factor.append(float(np.interp(0.0, (loads - pulled)[k - 1 : k + 1], loads[k - 1 : k + 1])) if k else 0.0)
     load_factor = np.array(load_factor)
     return dict(speed=speeds, load_factor=load_factor, maneuvering_speed=maneuvering_speed(speeds, load_factor))
 
