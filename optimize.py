@@ -50,6 +50,7 @@ POINTS = dict(
 # The tube, the cell, the rib caps and the tail's 3 mm core are held as they are sold; 2 mm would sink 0.4 mm/s less, but a push of
 # 61 g at a tail's tip breaks it, not 92. `rib_bays` is a count: with
 # fewer than 7 the film's pull tips the trailing-edge strip over between ribs (`structures.te_strip_tipping_factor`: 0.65 of it at 5, 1.9 at 7).
+# A tail's tip stands a push of 66 g: arriving on its back at 3 m/s the airplane puts 35 to 53 g on each, by the panel's stiffness and the mass that it feels, times 1.5.
 # Peter wants to fly it with the stick held, power on and off, straight and circling, in wind, and gave 5 to 10 mm/s of sink for it (2026-12-31). These cost 6.7 mm/s of the
 # objective over the limits before them. Chosen among 18 designs by the simulator's hands-off flights: this one climbs at 60% throttle and circles by itself in 2 m/s of wind.
 # With the tail's trim nearer neutral (`rudder_pitch_max` 1.0) the nose keeps still with the rudder at 3 m/s too, for 3 mm/s more, and it circles worse.
@@ -58,7 +59,7 @@ HANDS_OFF = dict(
     turn_deflection_max=21.0)  # The turn's up-elevator comes on top of a trim near neutral: 21 of the 25 deg of travel
 WING_A = dataclasses.replace(
     SETTINGS, **POINTS, twist_roughness_weight=4e-2, speed_ratios=(0.9, 1.4, 1.55, 1.7, 2.0),
-    extra_n_crits=(11.0,), climb_rate_min=1.0, total_ascent_min=300.0, boom_length_max=hw.boom_length_max, rib_bays=7, free_wing_angle=True, **HANDS_OFF, held=("boom_scale", "battery_capacity", "rib_cap_thickness", "vtail_sheet_thickness"))
+    extra_n_crits=(11.0,), climb_rate_min=1.0, total_ascent_min=300.0, boom_length_max=hw.boom_length_max, rib_bays=7, free_wing_angle=True, vtail_tip_push_min=0.65, **HANDS_OFF, held=("boom_scale", "battery_capacity", "rib_cap_thickness", "vtail_sheet_thickness"))
 
 # How the motor stands [deg], where the start does not say: held, as no model here sees what it is for. Peter's simulator flew 0 to 12 deg down (2026-12-31): with the
 # sticks held, the nose's rise at full power grows slowest at 9. To the side it wants 1 to 2 deg left, of unsure sign: none, and shims for the first flights (`pod.motor_shim`)
