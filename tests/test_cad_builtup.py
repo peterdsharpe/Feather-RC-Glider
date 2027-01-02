@@ -1,6 +1,7 @@
 """The built-up structure and every construction's spar (feather.cad.builtup): geometry and the mass check."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -59,7 +60,13 @@ def stock(name="A_strip_h5_b"):
     return dict(p, cap_ends=[0.5], rib_spacing=spacing, riblet_spacing=spacing / 7, rib_cap_thickness=0.4e-3, boom_scale=1.0)
 
 
-DESIGNS = {name: (lambda name=name: load(name)) for name in NAMES} | {"changed": changed, "tip": tip, "stock": stock, "thin": thin}
+def glassed(face="both", bays=6):
+    """Wing A with a ply of glass on its D-box's sheets, from the root to a rib."""
+    p = thin()
+    return {**p, "dbox_skin_end": bays / (len(b.rib_stations(p)) - 1), "construction_settings": {**p["construction_settings"], "dbox_glass": face}}
+
+
+DESIGNS = {name: (lambda name=name: load(name)) for name in NAMES} | {"changed": changed, "tip": tip, "stock": stock, "thin": thin, "glassed": glassed}
 
 
 @pytest.fixture(scope="module", params=list(DESIGNS))
@@ -536,6 +543,43 @@ def test_sheets_patterns_are_true(name):
         assert b._area(outline) == pytest.approx(area, rel=3e-4)
     sheets = [q for q in b.parts(p) if q.group == "dbox"]
     assert len(sheets) == 2 * int(np.ceil(half / 900)) and all(np.all(np.ptp(q.outline, axis=0) < [914, 101.6]) and q.grain == (1.0, 0.0) for q in sheets)
+
+
+def test_glass_on_the_sheets():
+    """The glass covers its sheet from the root to its rib, outside the airfoil by its thickness, its threads at 45 deg to the sheet's grain; its pattern is the sheet's own with a margin to trim off, but for the
+    outer end, which is cut to length. What the build weighs follows from those areas; no dope goes under it; and without it nothing is drawn."""
+    p, bare = glassed(), {q.name: q for q in b.parts(thin())}
+    parts, y_end = {q.name: q for q in b.parts(p)}, b.rib_stations(p)[6]
+    for k, (face, side) in enumerate((("top", "upper"), ("bottom", "lower"))):
+        ply, sheet = parts[f"dbox_ply_{face}"], parts[f"dbox_{face}_0"]
+        assert abs(b._area(sheet.outline) - b._area(bare[sheet.name].outline)) < (10 if face == "top" else 1e-3) and ply.grain[0] == ply.grain[1]  # (The brace, and the tongue over it, are a little longer)
+        solid = b.solid_of(replace(ply, cut_by=None))
+        net = ply.marks[0][:-1]
+        assert solid.isValid() and solid.Volume() == pytest.approx(ply.area() * ply.mean_thickness, rel=0.01) and solid.Volume() == pytest.approx(b._area(net) * ply.thickness, rel=0.01)
+        for at in (10.0, 300.0):  # On it, not in it
+            on, glass = ([q for g, _, q in b.section_layers(p, at) if g == group][k] for group in ("dbox", "dbox_ply"))
+            assert _overlap(on, glass) < 0.02 and np.all(_distance_to_polyline(glass, np.vstack([on, on[:1]])) < 1.2 * ply.thickness)
+        y = [v.Y for v in solid.Vertices()]
+        assert max(y) == pytest.approx(y_end) and min(y) < 2.5  # (Canted at the root)
+        rows, _ = b._sheet_rows(p, b._sheet_stations(p, 0.0, y_end), side, "dbox")
+        quads = [(a[:-1], a[1:], c[1:], c[:-1]) for a, c in zip(rows[:-1], rows[1:])]
+        assert b._area(net) == pytest.approx(sum(np.linalg.norm(np.cross(s - q, t - r), axis=1).sum() / 2 for q, r, s, t in quads), rel=3e-4)
+        off = _distance_to_polyline(ply.outline, ply.marks[0])
+        assert off.max() < 1.8 * b.GLASS_MARGIN and np.sum(off < 0.01) == 0 and np.ptp(ply.outline[:, 0]) - np.ptp(net[:, 0]) < 2.5 * b.GLASS_MARGIN
+        # Seen from inside the wing, root on the left: the spar's edge, the straight one, is above on the top sheet's and below on the bottom one's
+        ends = [net[np.abs(net[:, 0] - u) < 25, 1] for u in (100.0, 500.0)]
+        straight, slanted = ((v.max(), v.min()) if face == "top" else (v.min(), v.max()) for v in ends)
+        assert abs(ends[0].max() - ends[1].max() if face == "top" else ends[0].min() - ends[1].min()) < 0.3 < abs(straight[1] - slanted[1])
+        far = net[np.argsort(net[:, 0])[-1]]
+        assert ply.outline[:, 0].max() - far[0] < 3.0  # No cloth beyond the rib but for the slant of its end
+        assert _inside(net, ply.outline, 0.02).all()
+    budget = b.glass_budget(p)
+    assert [q["face"] for q in budget] == ["top", "bottom"] and all(q["end"] == 6 and q["cloth"] < q["gain"] < q["most"] < q["wet"] * 1.05 and q["resin"] > q["wet"] - q["cloth"] for q in budget)
+    grown = 2 * sum(q["gain"] for q in budget)
+    dbox, was = (next(row for row in b.mass_check(q) if row[0] == "dbox") for q in (p, thin()))
+    assert 1e3 * (dbox[1] - was[1]) == pytest.approx(grown - 1e3 * (b.sealer_mass(thin()) - b.sealer_mass(p)), rel=0.01) and 1e3 * (dbox[2] - was[2]) == pytest.approx(grown, rel=0.12)
+    assert {q.name for q in b.parts(glassed("top"))} - set(bare) == {"dbox_ply_top"} and {q.name for q in b.parts(glassed("both", 0))} == set(bare)
+    assert [sum(g == "dbox_ply" for g, _, _ in b.section_layers(p, y)) for y in (50.0, y_end + 20)] == [2, 0]
 
 
 def test_the_board_is_clear_of_every_rib():

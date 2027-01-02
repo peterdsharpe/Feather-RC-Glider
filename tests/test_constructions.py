@@ -847,10 +847,10 @@ def test_stronger_skin_ends():
     eta = onp.linspace(0, 0.5, 201)
     arc = onp.interp(eta, ws["eta"], ws["section"]["profile"]["nose_upper"]["S0"] * ws["chord"])
     area = 2 * ws["half_span"] * onp.trapezoid(arc, eta)
-    assert grown == pytest.approx(area * (hw.vtail_skins["glass"]["areal_density"] - hw.dbox_sealer_areal_density), rel=0.02)
+    assert grown == pytest.approx(area * (hw.dbox_ply_areal_density - hw.dbox_sealer_areal_density), rel=0.02)
     hours = [cs.build(w["eta"], w["chord"], w["half_span"], geo.wing_airfoil_at(q, w["eta"]), w["settings"], cs.variables_of(q), q["spar_x_over_c"])["hours"] for q, w in ((A_GENTLE, bare), (half, ws))]
-    ply, per_area = (cs.TASK_MINUTES[k][0] / 60 for k in ("ply_half", "ply_m2"))
-    assert hours[1] - hours[0] == pytest.approx(2 * ply + per_area * area, rel=0.01)
+    ply, per_area, trial = (cs.TASK_MINUTES[k][0] / 60 for k in ("dbox_ply", "dbox_ply_m2", "dbox_ply_trial"))
+    assert hours[1] - hours[0] == pytest.approx(2 * ply + per_area * area + trial, rel=0.01)
 
     load = st.lift_per_length(ws, 0.6)
     moment, torque = st.bending_moment(ws, load), 0.05 * (1 - ws["eta"])
@@ -864,13 +864,32 @@ def test_stronger_skin_ends():
     assert all(v[0] == pytest.approx(1) for v in cs.skin_end_constraints(to_tip, cs.wing_structure(to_tip), moment, torque, strip).values())
 
 
+def test_glass_at_other_stations():
+    """What looks at the section between the wing's stations, at a cap layer's end or at the ribs, sees the glass there: all of it well inboard of its end, none outboard."""
+    layered = {k: v for k, v in A_GENTLE.items() if k != "cap_layers"} | {"cap_ends": [0.5, 0.3]}
+    moment, shear = (v * onp.linspace(1, 0, len(geo.wing_stations(A_GENTLE))) for v in (0.3, 0.8))
+    ends = {end: cs.cap_end_constraints(q, cs.wing_structure(q), moment, shear, 3.0) for end, q in ((e, skinned(layered, e, dbox_glass="top")) for e in (0.0, 0.1, 0.9, 1.0))}
+    for k, v in ends[1.0].items():
+        assert onp.shape(v) == (2,), k
+        onp.testing.assert_allclose(ends[0.9][k], v, atol=1e-9)
+        onp.testing.assert_allclose(ends[0.1][k], ends[0.0][k], atol=1e-9)
+    assert onp.all(ends[1.0]["dbox_buckling_1g_at_cap_ends"] > ends[0.0]["dbox_buckling_1g_at_cap_ends"])
+    perf = json.loads((Path(__file__).parent / "data/A_gentle_small.performance.json").read_text())
+    grams = [structures.rib_beams(d.make_design(q), perf)["grams"] for q in (A_GENTLE, skinned(A_GENTLE, 0.4, dbox_glass="both"))]
+    assert set(grams[0]) == set(grams[1]) and all(onp.shape(grams[0][k]) == onp.shape(grams[1][k]) for k in grams[0])
+
+
 def test_choices_that_no_part_has():
-    """What only the sizing knows stops the CAD, rather than going missing there."""
+    """What only the sizing knows stops the CAD, rather than going missing there; and glass that ends between two ribs."""
     from feather.drawings import standin
 
-    for settings in (dict(dbox_glass="top"), dict(dbox_sheet_inboard=hw.balsa_sheet_stocks[1]), dict(te_joined=False)):
-        with pytest.raises(NotImplementedError, match="stronger skin"):
+    for settings in (dict(dbox_sheet_inboard=hw.balsa_sheet_stocks[1]), dict(te_joined=False)):
+        with pytest.raises(NotImplementedError, match="thicker sheet"):
             standin.parts(skinned(A_GENTLE, 0.5, **settings))
+    bays = round(A_GENTLE["span"] / 2 / A_GENTLE["rib_spacing"])
+    assert cs.glass_end(A_GENTLE) is None and cs.glass_end(skinned(A_GENTLE, 2 / bays, dbox_glass="both")) == 2 and cs.glass_end(skinned(A_GENTLE, 0.0, dbox_glass="top")) == 0
+    with pytest.raises(ValueError, match=f"end at a rib.*2/{bays}"):
+        cs.built_as_drawn(skinned(A_GENTLE, 2.3 / bays, dbox_glass="top"))
     with pytest.raises(ValueError, match="'top', 'bottom' and 'both'"):
         cs.wing_structure(skinned(A_GENTLE, 0.5, dbox_glass="inside"))
 

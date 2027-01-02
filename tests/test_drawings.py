@@ -23,7 +23,7 @@ from feather import drawings as dr  # noqa: E402
 from feather.cad import bom  # noqa: E402
 from feather.cad import wing  # noqa: E402
 from feather.cad.parts import FlatPart, SolidPart, StockPart  # noqa: E402
-from feather.drawings import standin  # noqa: E402
+from feather.drawings import details, sequence, standin  # noqa: E402
 from test_drawing import text_overlaps  # noqa: E402
 
 DATA = Path(__file__).resolve().parent / "data"
@@ -618,6 +618,29 @@ def test_build_sequence_of_the_covered_bottom_and_the_foam_nose():
 
     order("A1_h1_b5_thincaps", "glue each bottom cap", "Turn the wing over", "Shrink it as it lies, the bottom up", "Cover the top aft of the spar")
     order("H_h1_b5_x", "Glue the web upright", "Slow epoxy on the bottom cap", "Wrap the cloth round the leading edge", "Rib tails down", "Top rib caps")
+
+
+def test_build_sequence_of_a_glassed_box(tmp_path):
+    """The D-box's glass in the build: each sheet is glassed after it is formed and before it is glued on, weighed against its budget, with two coupons first, no dope under it, and a sheet of its own; no step is long."""
+    from feather.cad import builtup
+
+    p = d.load_params(Path(__file__).parents[1] / "designs" / "feather.json")
+    bare = dict(sequence.build_sequence(p))
+    for face in ("top", "both"):
+        q = {**p, "dbox_skin_end": 6 / (len(builtup.rib_stations(p)) - 1), "construction_settings": {**p["construction_settings"], "dbox_glass": face}}
+        steps = dict(sequence.build_sequence(q))
+        new = [s for s in steps["D-box and ribs"] if s not in bare["D-box and ribs"] and "Hang 5 g" not in s and "twist test" not in s]
+        assert max(len(s.split()) for s in new) <= 50 and sum("lass coupon" in s or "that coupon" in s or "cloth alone" in s for s in steps["Trial pieces"]) == 3 and any("where it has no glass" in s for s in steps["Proof load"])
+        at = lambda words: next(i for i, s in enumerate(steps["D-box and ribs"]) if words in s)  # noqa: E731
+        top = builtup.glass_budget(q)[0]
+        weigh = [i for i, s in enumerate(steps["D-box and ribs"]) if "the sheet gained" in s]
+        assert at("Wet the top sheets") < weigh[-1] < at("Close the box") and len(weigh) == (2 if face == "both" else 1) and (face == "top" or at("Bottom D-box sheets first") < weigh[0] < at("Rib tails down"))
+        assert f"gained {top['gain']:.1f} g, {top['most']:.1f} at most" in steps["D-box and ribs"][weigh[-1]]
+        ctx = dict(parts=builtup.parts(q), sheets={}, standin=False)
+        pages = details.sheet_jig_section(q, None, ctx)
+        pages[1].fig.canvas.draw()  # Its texts take their places
+        assert [page.title for page in pages] == ["Tooling: section through the jig", "Tooling: glass on the D-box"] and not text_overlaps(pages[1].fig)
+    assert not any("lass coupon" in s for s in bare["Trial pieces"]) and any("swings to and fro" in s for s in bare["Trial pieces"])
 
 
 @pytest.mark.parametrize("chords, joints", [("saved", None), ("straight", []), ("round", "every")])

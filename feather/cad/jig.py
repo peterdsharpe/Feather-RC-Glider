@@ -224,6 +224,7 @@ def _sec(params, y):
     layers = np.asarray(variables["cap_layers"], dtype=float)
     here = float(_builtup().layers_at(params, y)) if "cap_ends" in params else layers[np.argmin(np.abs(stations - eta))]
     variables = dict(variables, cap_layers=np.array([here]))
+    variables.pop("skin_share", None)  # (Nothing of it is asked here)
     chord = np.asarray(geo.wing_chords(params, eta), dtype=float).ravel()
     return con.section(geo.wing_airfoil_at(params, eta), chord, settings(params), variables, params["spar_x_over_c"])
 

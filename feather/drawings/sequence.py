@@ -239,6 +239,7 @@ def _trials(params, sheets, perf=None) -> list:
                 f"If only the web snaps, slice it by hand, the tape on: a new blade along a straightedge, across a sheet's grain, as high as {_sheet(sheets, 'Spar schedule')} has it."]
         if not nesting.on_cricuts_list(sv.dbox_sheet * MM):
             out.append(f"Cut one gusset of the D-box's {sv.dbox_sheet * MM:.1f} mm balsa too: it is not on Cricut's list. Pass: a clean edge. If not, cut them by hand from templates/.")
+        out += _sheet_test(params) + _glass_coupons(params)
         out.append(f"Sheet a short balsa leading edge, and sand it round to the root's nose gauge (print jig_nose_gauge_00). Pass: no light round it, radius {jig.nose_radius(params, 0.0):.2f} mm.")
     if kind in ("A", "A'", "H"):
         out.append(f"Cut a spare rib tail down to {hw.rib_tail_depth_min * MM:.1f} mm deep, the thinnest of the wing's, and handle it. Pass: it does not split.")
@@ -257,6 +258,68 @@ def _trials(params, sheets, perf=None) -> list:
             grams = np.ceil(_trial_rib_load(params, perf)[0])
             out.append(f"Hang weight from the tail {TRIAL_RIB:.0f} mm behind the spar until the trial rib breaks, and note where. Pass: it carries {grams:.0f} g. Under that, no wing with this joint.")
             out += _trial_fold(params, perf)
+    return out
+
+
+def sheet_swing(params) -> dict:
+    """The test of a balsa sheet's stiffness in shear, along which the D-box's rests: a strip of it `wide` by `long` [mm], hung by one end, twists a `bar` of `weight` [g] and that length [mm] to and fro; `time` [s] of
+    `swings` of them at the model's shear modulus (the strip's G w t^3 / 3, and what the bar's weight on a strip so wide adds, W w^2 / 12), and `soft`, at that of the bad case; and `mass` [g], what a whole sheet weighs
+    as sold. The swings are small, about 10 deg: a strip turned by 90 stretches its edges, and is four times as stiff."""
+    from feather.analysis import structures
+
+    t, wide, long, bar, weight, swings = con.settings_of(params).dbox_sheet, 20.0, 400.0, 200.0, 20.0, 10
+
+    def time(share):
+        stiff = (share * hw.balsa_shear_modulus * wide / MM * t**3 / 3 + weight / 1e3 * hw.g * (wide / MM) ** 2 / 12) / (long / MM)
+        return swings * 2 * np.pi * float(np.sqrt(weight / 1e3 * (bar / MM) ** 2 / 12 / stiff))
+
+    return dict(wide=wide, long=long, bar=bar, weight=weight, swings=swings, time=time(1.0), soft=time(structures.BAD_CASE["balsa"]),
+                mass=hw.balsa_density * t * hw.balsa_sheet_length * hw.balsa_sheet_width * 1e3)
+
+
+def _sheet_test(params) -> list:
+    """How to choose the D-box's sheets, as the same balsa can be a quarter softer: by weight, and by a strip's swing."""
+    q = sheet_swing(params)
+    return [f"Choose the D-box's sheets, {con.settings_of(params).dbox_sheet * MM:.1f} mm: weigh six whole ones, straight in the grain, no dark streaks. Pass: {0.9 * q['mass']:.1f} to {1.1 * q['mass']:.1f} g each.",
+            f"Cut a strip {q['wide']:.0f} mm wide off each one's edge. Hang it by its end, {q['long']:.0f} mm free, and tape a {q['bar']:.0f} mm steel rod of {q['weight']:.0f} g, by its middle, across the lower end.",
+            f"Turn the rod by 10 deg, no more, and let go. Pass: {q['swings']} swings to and fro in about {q['time']:.0f} s. Slower is softer: over {q['soft']:.0f} s, not for the D-box. Keep the quickest four for it" + (", the best two for the bottom." if con.settings_of(params).dbox_glass == "top" and con.glass_end(params) else "."),
+            "Wet a small offcut of each kept sheet, and bend it across its grain round an 8 mm drill's shank. Pass: no crack. Sheet with a mottled face (C-grain) is the stiffest in shear, and the first to crack."]
+
+
+def _glass_coupons(params) -> list:
+    """What to make of the D-box's glass first, if it has any: its weight on a bit of sheet, and its stiffness, by a strip pulled along its threads (that of a ply with its threads at 45 deg
+    in shear follows from it: G t = E t / (2 (1 + nu)), nu 0.12 for woven glass)."""
+    if not con.glass_end(params):
+        return []
+    glass, wide, long, load = hw.vtail_skins["glass"], 20.0, 400.0, 2.0
+    stretch = load * hw.g * long / (2.24 * glass["shear_modulus"] * glass["thickness"] * wide / MM)
+    square = 0.1**2 * 1e3
+    return [f"Glass coupon, with the tail's first skins: glass a 100 x 100 mm offcut of the D-box's sheet as the D-box's steps say. Pass: it gains {square * hw.dbox_ply_areal_density:.2f} g, {square * hw.dbox_ply_most:.2f} at most.",
+            "Bend that coupon round a 50 mm tube, glass outside, then inside. Scuff it, and iron a strip of the wing's film on it with its adhesive. Pass: nothing lifts, cracks or turns white, and the film tears before it peels.",
+            f"From the same batch, a strip of the cloth alone, threads along it, cured on film and trimmed to {wide:.0f} mm wide. Hang 200 g on it, make two marks {long:.0f} mm apart, and add {load:g} kg. Pass: they part by {stretch:.1f} mm at most."]
+
+
+def _glass_steps(params, sheets) -> dict:
+    """{"bottom": steps, "top": steps} to glass the D-box's sheets, those that are glassed: each dry and formed, where it will lie, before it is glued on, so that one too heavy costs a sheet and not a wing."""
+    out = dict(bottom=[], top=[])
+    for q in builtup.glass_budget(params):
+        face, heavy = q["face"], q["area"] * builtup.GLASS_PRESSURE / hw.g
+        out[face] = [
+            f"Glass for the {face} sheet ({_sheet(sheets, 'Tooling: glass on the D-box')}): cut it along its template (templates/) with a rotary cutter, {bom.cloth('glass')}, threads at 45 deg to the span. Pass: {q['cloth']:.1f} g.",
+            f"On the sheet, formed and dry, mark where its glass ends: rib {q['end']:02d}, y {q['y']:.0f} mm. Weigh the sheet to 0.01 g, and write that inside." if q["y"] < builtup.rib_stations(params)[-1] - 1
+            else "Weigh the sheet, formed and dry, to 0.01 g, and write that inside.",
+            f"Tape release film, 0.05 mm, over the template, the cloth on it. Roll in {q['resin']:.1f} g of laminating epoxy, all at 20 to 25 C, until no thread is white. No solvent in it: it softens the epoxy, and under film cannot leave.",
+            f"Lay paper towel on, roll once, lift it, and again with fresh paper. Pass: cloth and resin, without the film, {q['wet']:.1f} g; dull all over, every thread seen, none white.",
+            "Lay the sheet on it, outer face down, on the template's line. Rub it down from the spar's edge forward. Cut the film 20 mm outside, and turn all over together.",
+            ("Lay it back in the cradle, glass down, its front edge against the shelf." if face == "bottom" else "Lay release film on the frame, and the sheet back on it, glass up, its front edge over the shelf.")
+            + f" On it 10 mm of soft foam and {heavy:.1f} kg of sandbags, evenly. Overnight, or 24 h if the hardener is slow.",
+            f"Peel the film off, trim the cloth flush with the sheet, a new blade. Pass: the sheet gained {q['gain']:.1f} g, {q['most']:.1f} at most. Heavier, or dry and white in places: make another. Nothing is glued yet.",
+            "Warm the glassed sheet, lying free, for 6 h at 50 C, such as in an oven on its lowest, and let it rest a day. What the epoxy shrinks now cannot twist the wing later. Not in the jig, which softens.",
+            *(["Scuff the glass's rear 5 mm with 240 paper, dull and no more: the film's adhesive goes there."] if face == "top" else []),
+        ]
+    if out["bottom"] and out["top"]:
+        q = next(q for q in builtup.glass_budget(params) if q["face"] == "top")
+        out["top"][:5] = [f"Glass the top sheet as the bottom one, from its own template: cloth {q['cloth']:.1f} g, resin {q['resin']:.1f} g, both once blotted {q['wet']:.1f} g. Mark its end, and weigh the sheet, as before."]
     return out
 
 
@@ -375,8 +438,10 @@ def _wing_ribbed(params, perf, sheets) -> list:
             "Tape the plan (templates/board_plan.pdf) to a board. Pass: the board is flat to 0.2 mm.",
             "Fix the jig on the plan: the D-box's cradle with packing tape in its trough, the TE rest, and last the root fence, its face on the plane of symmetry.",
         ]
+        glass = _glass_steps(params, sheets)
         half = [
             "Bottom D-box sheets first: wet them, lay them in the cradle, front edge against the shelf, sandbags on, and let them dry there. Pass: they lie in it with no force.",
+            *glass["bottom"],
             "Tape their front edge to the shelf, short of its notches." + ("" if one else " Glue their joints."),
             f"Rib tails down into their seats, dry, the root rib's face on the fence, leaning {cant:.2f} deg. Each bottom cap's free end lies on the sheet, to {builtup.JOINT_NOSE:.0f} mm behind the LE strip's place (the root's to {builtup.ROOT_STRIP:.0f} mm ahead of the spar cap's).",
             *te,
@@ -405,6 +470,7 @@ def _wing_ribbed(params, perf, sheets) -> list:
             "Tape the root rib's along the middle of its bevel, as before. Pass: a straightedge across ribs 00 and 01 lies flat on both strips.",
             "Chamfer the LE strip's upper front corner with a sanding block along the span, resting on rib noses and riblets; take nothing off those. Pass: about 1 mm back, so that the top sheet lies without a step.",
             f"Wet the top sheets, form them over the frame under sandbags, and rub them down where a rib cap crosses the spar cap. Let them dry. Pass: at most {t_rc:.2f} mm stands proud there.",
+            *glass["top"],
             "Close the box on the jig: glue the top sheets with aliphatic to LE strip, ribs, riblets and cap, on the right half with slow epoxy to the block, front edge taped to the shelf, tongue on the root gusset, sandbags on. Overnight: the cradle sets the twist.",
             lift,
             *_box_twist_steps(params, perf),
@@ -415,6 +481,7 @@ def _wing_ribbed(params, perf, sheets) -> list:
             "Wick in thin CA between the tapes. Once it has set, peel them, and wick in the rest.",
             f"Try the nose gauges with a {jig.nose_drill(params):.1f} mm drill's shank. Pass: it reaches the bottom of each slot. If not, clear the slot with a needle file.",
             "Then sand the nose round, 240 paper on a soft block, along the span, from both surfaces to the front, until the paper just touches the rod, never into it. Wear a mask: carbon dust.",
+            *(["On the glass, sand only the front 2 mm: three strokes go through it. There the strip behind carries the twist; farther back a bare patch wants new glass, 20 mm past it."] if glass["top"] + glass["bottom"] else []),
             "Set each rib's nose gauge (one notch more than the rib's number; turned over for the left half) square to the chord. Pass: no light round it. Radius, root to tip: " + ", ".join(f"{jig.nose_radius(params, y):.2f}" for y in builtup.rib_stations(params)) + " mm.",
         ]
     else:
@@ -475,7 +542,7 @@ def _wing_ribbed(params, perf, sheets) -> list:
         f"Proof-load the joint: hang {hand['mass']:.0f} g from the cord for a minute, the limit load. Pass: no creak, and both tips come back to their height. If not, the joint is not to fly.",
     ]
     if box:
-        caps.append(f"Seal the bare D-box: sand it, and brush on one thin coat of clear nitrate dope thinned 1:1. Let it dry in the cradle. Pass: about {builtup.sealer_mass(params) * 1e3:.1f} g on the wing, dry.")
+        caps.append(("Seal the D-box where it has no glass" if con.glass_end(params) else "Seal the bare D-box") + f": sand it, and brush on one thin coat of clear nitrate dope thinned 1:1. Let it dry in the cradle. Pass: about {builtup.sealer_mass(params) * 1e3:.1f} g on the wing, dry.")
     up = 2 * jig.half_span(params) * np.sin(np.radians(cant)) * np.cos(np.radians(cant))
     aft = f"the {'top sheet' if box else 'glass'}'s aft {builtup.FILM_GLUE_MARGIN:.0f} mm"
     frame = film_frame(params)

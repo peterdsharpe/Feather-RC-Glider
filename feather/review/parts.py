@@ -17,7 +17,7 @@ GROUPS = {"wing": "Wing", "tail": "Tail", "control": "Control and radio", "propu
 ITEMS = {
     "wing_spar_caps": ("wing", r"spar_cap/", r"^Slide the bottom spar cap", (r"Spar schedule", r"Detail: root joint"), True, ("spar", "spar-position")),
     "wing_web": ("wing", r"web/", r"^Glue the web pieces", (r"Spar schedule", r"Section at the root"), True, ("spar",)),
-    "wing_dbox": ("wing", r"dbox/", r"^Bottom D-box sheets first", (r"Section at the root", r"Wing half plan"), True, ("dbox",)),
+    "wing_dbox": ("wing", r"dbox(_ply)?/", r"^Bottom D-box sheets first", (r"Section at the root", r"Wing half plan"), True, ("dbox",)),
     "wing_leading_edge": ("wing", r"le_strip/", r"^Glue the LE strip", (r"Detail: edge strips",), False, ("airfoils",)),
     "wing_ribs": ("wing", r"rib/", r"^Then glue the tails", (r"^Ribs, full size",), True, ("ribs", "rib-bays")),
     "wing_riblets": ("wing", r"riblet/", r"^Glue in the riblets", (r"Wing half plan",), False, ("rib-bays",)),
@@ -65,7 +65,7 @@ def _texts(params: dict, page: dict) -> dict:
     return {
         "wing_spar_caps": (f"The spar’s two flanges, above and below the web: pultruded carbon {settings['cap_stock']}, one layer each, from root to tip.", "computed", f"The strip’s length times its listed {1e3 * strip['mass_per_length']:.1f} g/m", None, *carbon),
         "wing_web": (f"Balsa {mm(settings['web_sheet'])} thick between the spar’s caps, its grain upright, and a wedge of hard balsa at the root.", "computed", f"Computed: {sheet}", AVIATION, *balsa),
-        "wing_dbox": (f"The closed nose of the wing: balsa sheet {mm(settings['dbox_sheet'])} (1/64 in) thick, above and below, from the leading edge to the spar. It makes the wing stiff in twist.", "computed", f"Computed: {sheet}, and a coat of dope of {1e3 * hw.dbox_sealer_areal_density:.0f} g/m² (judged)", AVIATION, *balsa),
+        "wing_dbox": (f"The closed nose of the wing: balsa sheet {mm(settings['dbox_sheet'])} (1/64 in) thick, above and below, from the leading edge to the spar. It makes the wing stiff in twist." + (f" One ply of 25 g/m² glass, its threads at 45°, lies on {'both sheets' if settings['dbox_glass'] == 'both' else 'the ' + settings['dbox_glass'] + ' one'} from the root to {100 * params['dbox_skin_end']:.0f}% of the half-span." if settings.get("dbox_glass") else ""), "computed", f"Computed: {sheet}, and a coat of dope of {1e3 * hw.dbox_sealer_areal_density:.0f} g/m² (judged)" + (f", or glass and resin of {1e3 * hw.dbox_ply_areal_density:.0f}, as builders weigh it" if settings.get("dbox_glass") else ""), AVIATION, *balsa),
         "wing_leading_edge": (f"A strip of hard balsa, 1.59 mm square, in the D-box’s front corner, and a carbon {hw.leading_edge_rod} let in along the nose against dents.", "computed", f"The strip’s volume at {hw.balsa_density:.0f} kg/m³, and the rod’s listed {1e3 * rod['mass_per_length']:.2f} g/m", None, 0.15, "Hard balsa is denser than the sheet assumed (judged)", None),
         "wing_ribs": (f"Balsa ribs, {mm(settings['rib_sheet'])} (1/16 in) thick, one every {1e3 * params['rib_spacing']:.0f} mm. Each is a nose ahead of the spar and a tail behind it.", "computed", f"Computed: {sheet}. The model spreads the ribs evenly along the span; the CAD has whole ribs with their notches", AVIATION, *balsa),
         "wing_riblets": (f"Ribs of the D-box alone, balsa {mm(settings['riblet_sheet'])} (1/32 in) thick, one piece each, with a lightening hole where the nose is deep enough; one every {1e3 * params['riblet_spacing']:.0f} mm between the ribs. They keep the top and the bottom sheet from buckling.", "computed", f"Computed: {sheet}", AVIATION, *balsa),
@@ -96,6 +96,7 @@ def _pieces(params: dict, page: dict, mine: dict) -> dict:
     area, core = mass["vtail"] / params["vtail_areal_density"], hw.vtail_cores[params["vtail_core"]]["density"] * params["vtail_sheet_thickness"]
     skins = 2 * hw.vtail_skins[params["vtail_skin"]]["areal_density"] if params.get("vtail_skin") else 0.0
     drawn = [(r["parts"], 1e-3 * r["mass_total_g"], True) for r in mine["pod"] if r["mass_total_g"] > 0.05]
+    ply = sum(1e-3 * r["mass_total_g"] for r in page["package"]["bom"] if r["group"] == "dbox_ply")
     sealer, hinged = 1e-3 * page["package"]["totals"]["sealer_g"], float(hw.folding_blades_mass * blades.size(params))
     return dict(
         pod=[*drawn, ("more in the model than in the CAD", mass["pod"] - sum(m for _, m, _ in drawn), False)],
@@ -103,7 +104,7 @@ def _pieces(params: dict, page: dict, mine: dict) -> dict:
               ("small parts of pod and tail, and their glue", SMALL_PARTS, False), ("tape where it touches the ground", hw.wear_tape_mass, False)],
         vtail=[("core", area * core, True), ("skins, with their resin", area * skins, True), ("hinge tape and glue", area * hw.vtail_fittings_areal_density, False)],
         propeller=[("propeller_blades", hinged, True), ("spinner_yoke", mass["propeller"] - hinged, True)],
-        wing_dbox=[("sheet", mass["wing_dbox"] - sealer, True), ("dope", sealer, False)],
+        wing_dbox=[("sheet", mass["wing_dbox"] - sealer - ply, True), *([("glass", ply, True)] if ply else []), ("dope", sealer, False)],
     )
 
 
