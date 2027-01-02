@@ -8,7 +8,7 @@ it is in the panel's own, flat frame. Parameters come in meters and degrees, as 
 
 Each panel is cut from the design's sheet (`params["vtail_sheet_thickness"]`, and its skins) to the planform of
 `feather.geometry.make_vtail`: its chords at `geometry.vtail_stations`, on one straight, unswept hinge line with
-`vtail_hinge_fraction` of each chord ahead of it. It is placed as the model places it (`geometry.vtail_point`):
+`geometry.vtail_hinge_fraction` of each chord ahead of it. It is placed as the model places it (`geometry.vtail_point`):
 the sheet's mid-plane turned about the hinge line, which crosses the boom's axis at x_tail, by `vtail_incidence`
 and then by `vtail_dihedral`. The panel is cut in two along the hinge line, into the fixed part, with a root tab
 that is glued into the tail adapter, and the ruddervator, its root toed in to clear the other one (`moving_ends`), hinged by tape over the 0.2 mm gap between them on the outer
@@ -55,13 +55,10 @@ MM = 1e3  # Millimeters per meter
 ### Panel, in mm. Balsa comes in sheets of stock thickness, so the thickness does not scale with the panel;
 # nor do the hardware-driven sizes (horn, clearances).
 hinge_gap = 0.2  # Between the fixed part and the ruddervator, bridged by the tape (judged)
-bevel = hw.vtail_bevel  # Of the ruddervator's leading edge, from the sheet's normal, back from the taped face [deg]
-travel = hw.ruddervator_travel  # Of each ruddervator, either way [deg]
 gap = hw.ruddervator_gap * MM  # Clearance around moving parts, total
 horn_thickness = 1.2  # Spanwise: it breaks between its printed layers before its foot comes off the skin
-horn_hole_arm = 8.0  # Of the pushrod, from the hinge axis, normal to the panel: `travel` either way takes 6.8 mm of a servo's stroke
-horn_top = 3.2  # Width of the fin round the hole
-horn_foot = (10.0, 9.0, 0.6)  # Chordwise, spanwise and thick, its corners round (`horn_corner`): as wide as that, a knock breaks the fin before the foot tears the skin off the core (`feather.analysis.horn`)
+horn_top = hw.horn_top * MM  # Width of the fin round the hole
+horn_foot = (hw.horn_foot_length * MM, 9.0, 0.6)  # Chordwise, spanwise and thick, its corners round (`horn_corner`): as wide as that, a knock breaks the fin before the foot tears the skin off the core (`feather.analysis.horn`)
 horn_corner = 3.5  # Radius: what is left straight in front is wider than the fin
 
 ### Pushrods, in mm
@@ -71,7 +68,7 @@ wire_diameter = 0.5  # Music wire, of each rod's two ends
 wire_density, wire_modulus = 7850.0, 200e9  # [kg/m^3], [Pa]
 horn_hole_diameter = wire_diameter  # Printed undersize, drilled to the wire
 rod_friction = 0.25  # Of a carbon rod on printed PLA (judged)
-hole_play = 0.02  # Of the wire in the horn's and the servo's holes, each, once drilled to the wire (judged)
+hole_play = hw.hole_play * MM  # Of the wire in the horn's and the servo's holes, each, once drilled to the wire
 rod_lap = 12.0  # Of each wire end along its rod, bound with thread and CA (judged: 1 MPa in the glue at 13 N)
 rod_overhang = 8.0  # Of the bare wire from the rod's end to the horn's hole (judged)
 guide_spacing = 95.0  # The most between guides: what keeps a rod from buckling (`pushrod_loads`)
@@ -79,7 +76,7 @@ guide_bore = 1.0  # Slides on the rod, which leans on one side of it
 last_guide_shift = (1.0, 2.0)  # Of the last guide's bores from the others', out and up: the rod's bend then goes over two guides, and stays off the boom and the other rod (judged)
 guide_wall, guide_length = 0.6, 2.5  # Round the bores, and along the boom (judged)
 guide_foot = 1.5  # Half width of a guide's web at the boom's axis, short of the boom's sides (judged)
-servo_stroke = 7.0  # The least of the brick's linear servos, end to end (judged from Spektrum's like ones, 7 to 9 mm: MEASURE it, Buzzard publishes none)
+servo_stroke = hw.servo_stroke * MM  # The least of the brick's linear servos, end to end
 adjuster = (4.0, 8.0, 3.0)  # The V in the front wire: where it starts and ends behind the brick, and how far it stands out
 adjuster_range = 1.0  # What squeezing or opening the V gives, either way (judged)
 trim_step = 0.035  # Of the rod, a click of the transmitter's trim: 0.5% of the stroke (judged)
@@ -123,6 +120,14 @@ def taper_line(params: dict) -> tuple:
     return tuple(float(onp.interp(y, ys, x_le + chord)) - float(hinge_x(params)) - te_taper for y in (root_stations(params)[2], ys[-1]))
 
 
+travel, bevel = geo.ruddervator_travel, geo.vtail_bevel  # Of the design [deg]
+
+
+def horn_hole_arm(params: dict) -> float:
+    """Of the pushrod, from the hinge axis, normal to the panel [mm]."""
+    return float(geo.horn_arm(params)) * MM
+
+
 def printed_mass(part: cq.Workplane, density: float) -> float:
     """The mass [kg] of a part [mm] at a solid density [kg/m^3]: for a print, at 100 % infill."""
     return part.val().Volume() * 1e-9 * density
@@ -145,15 +150,13 @@ def planform(params: dict):
     """
     chord = geo.vtail_chords(params) * MM
     y = np.asarray(geo.vtail_stations(params), dtype=float) * params["vtail_panel_span"] * MM
-    h = params["vtail_hinge_fraction"]
-    return y, h * chord[0] - h * chord, chord
+    fixed = geo.vtail_hinge_fraction(params) * chord
+    return y, fixed[0] - fixed, chord
 
 
 def hinge_x(params: dict, y=0.0):
-    """X of the hinge line [mm] in the panel's flat frame: straight and unswept, at `vtail_hinge_fraction` of every
-    chord."""
-    _, _, chord = planform(params)
-    return params["vtail_hinge_fraction"] * chord[0] + 0 * np.asarray(y)
+    """X of the hinge line [mm] in the panel's flat frame: straight and unswept, the fixed part's chord behind the root's leading edge."""
+    return geo.vtail_hinge_fraction(params, 0.0) * params["vtail_chords"][0] * MM + 0 * np.asarray(y)
 
 
 def bore_radius(params: dict) -> float:
@@ -202,18 +205,18 @@ def hinge_z(params: dict) -> float:
 
 def bevel_width(params: dict) -> float:
     """How far back the ruddervator's bevel reaches on its inner face [mm] from its leading edge on the taped one."""
-    return panel_thickness(params) * float(np.tand(bevel))
+    return panel_thickness(params) * float(np.tand(bevel(params)))
 
 
 def horn_hole_z(params: dict) -> float:
     """Z of the hole for the pushrod [mm] in the panel's flat frame: `horn_hole_arm` from the hinge axis."""
-    return hinge_z(params) + horn_hole_arm
+    return hinge_z(params) + horn_hole_arm(params)
 
 
 def horn_station(params: dict) -> tuple:
     """Where the horn's foot starts on the ruddervator [mm], in the panel's flat frame: (x, y) of its center; behind the
     bevel, and as near the boom as the ruddervator's root cut and the fin, past the sockets, allow."""
-    x = float(hinge_x(params)) + max(gap, hinge_gap / 2 + bevel_width(params) + 0.1)
+    x = float(hinge_x(params)) + max(gap, bevel_width(params) + hw.vtail_horn_clearance * MM)
     return x, max(moving_cut(params, x + horn_foot[0]) + (gap + horn_foot[1]) / 2, root_stations(params)[1] + gap + horn_thickness / 2)
 
 
@@ -296,7 +299,7 @@ def formed_sections(params: dict, piece: str, layer: str) -> list:
         else:
             x0 = h + hinge_gap / 2
             x1 = float(onp.interp(y_moving if y is None else y, ys, x_le + chord))
-            x2, slope = x1 - te_taper, onp.tan(onp.radians(bevel))
+            x2, slope = x1 - te_taper, onp.tan(onp.radians(bevel(params)))
             at = lambda x: moving_cut(params, x) if y is None else y  # noqa: B023, E731
             H2 = float(half(at(x2)))
             r2, H0 = H2 - t_skin, float(half(at(x0 + bevel_width(params))))
@@ -437,27 +440,8 @@ def bevel_marks(params: dict) -> list:
 
 
 def air_moment(params: dict, speed, deflection):
-    """
-    The air's moment about the hinge [N mm] on a ruddervator deflected `deflection` [deg] out of the V, at `speed` [m/s],
-    positive back into the V: thin-airfoil theory's (Glauert's plain flap), which is `hinge_moment_coefficient` c_f^2 a
-    unit of span. It is an upper bound: at these Reynolds numbers NeuralFoil's pressures on a flapped NACA 0003 give 60 to 90%
-    of it. The panel's own angle to the flow is left out: in a trimmed glide it is opposite to the deflection, and relieves it.
-    """
-    y, (y0, y1) = planform(params)[0], moving_ends(params)
-    along = onp.r_[onp.linspace(y0, y1, 21)[:-1], onp.linspace(y1, y[-1], 101)]
-    c_f = (1 - params["vtail_hinge_fraction"]) * onp.interp(along, y, planform(params)[2]) * onp.clip((along - y0) / max(y1 - y0, 1e-6), 0, 1)
-    q = 0.5 * structure.RHO * onp.asarray(speed) ** 2
-    return q * hinge_moment_coefficient(params["vtail_hinge_fraction"]) * onp.radians(deflection) * onp.trapezoid(c_f**2, along) * 1e-6
-
-
-def hinge_moment_coefficient(hinge: float) -> float:
-    """-dCh/d(deflection) [1/rad], on the flap's chord squared, of a flap hinged at x/c = `hinge`: thin-airfoil theory."""
-    t_h = onp.arccos(1 - 2 * hinge)
-    n = 20000
-    t = t_h + (onp.arange(n) + 0.5) / n * (onp.pi - t_h)  # The flap, x/c = (1 - cos t) / 2
-    load = 4 * ((1 - t_h / onp.pi) / onp.tan(t / 2) + onp.log(onp.sin((t + t_h) / 2) / onp.sin((t - t_h) / 2)) / onp.pi)
-    arm = (1 - onp.cos(t)) / 2 - hinge
-    return float(onp.sum(load * arm * onp.sin(t) / 2) * (onp.pi - t_h) / n / (1 - hinge) ** 2)
+    """`structure.ruddervator_hinge_moment` in N mm."""
+    return structure.ruddervator_hinge_moment(params, speed, deflection) * MM
 
 
 def rod_passage(params: dict) -> tuple:
@@ -489,7 +473,7 @@ def servo_x(params: dict) -> float:
 def horn_hole(params: dict, side: int = 1, deflection: float = 0.0) -> onp.ndarray:
     """The middle of a horn's hole [mm] in geometry axes, its ruddervator deflected `deflection` [deg] into the V."""
     d = onp.radians(deflection)
-    x, z = -horn_hole_arm * onp.sin(d), hinge_z(params) + horn_hole_arm * onp.cos(d)  # It is over the hinge at 0
+    x, z = -horn_hole_arm(params) * onp.sin(d), hinge_z(params) + horn_hole_arm(params) * onp.cos(d)  # It is over the hinge at 0
     return (panel_matrix(params, side) @ onp.array([float(hinge_x(params)) + x, horn_station(params)[1], z, 1.0]))[:3]
 
 
@@ -518,7 +502,7 @@ def rod_slide(params: dict, deflection: float) -> float:
 def rod_travel(params: dict, trim: float) -> tuple:
     """(pull, push): how far a servo draws its rod forward to full throw into the V, and pushes it aft to full throw out [mm], from
     where the ruddervator stands `trim` [deg] out of the V."""
-    return rod_slide(params, -trim) - rod_slide(params, travel), rod_slide(params, -travel) - rod_slide(params, -trim)
+    return rod_slide(params, -trim) - rod_slide(params, travel(params)), rod_slide(params, -travel(params)) - rod_slide(params, -trim)
 
 
 def _rod_beam(params: dict, side: int = 1, deflection: float = 0.0):
@@ -565,7 +549,7 @@ def pushrod_paths(params: dict, deflection: float = 0.0) -> dict:
 def pushrod_loads(params: dict, perf: dict) -> dict:
     """
     What the servos and rods carry [N], from the design's `perf` (its speeds and elevator deflections), the air by thin-airfoil
-    theory (`air_moment`, an upper bound), by the rod's way per degree: `glide`, at the glide's trim; `full`, full throw at
+    theory (`structure.ruddervator_hinge_moment`, an upper bound), by the rod's way per degree: `glide`, at the glide's trim; `full`, full throw at
     the fastest speed the design is trimmed for; `dive`, the most elevator of any of its trimmed glides at the dive speed; `dive_full`,
     full throw there. `buckling`: what buckles the longest length between guides, a pinned strut (Euler). `play` [deg], of the ruddervator:
     the wire in its two holes (in the guides there is none: the bent rod leans on them with `lean` [N], whichever way it is
@@ -586,7 +570,7 @@ def pushrod_loads(params: dict, perf: dict) -> dict:
 
     bend = _rod_bow(params)
     buckling = onp.pi**2 * bend["EI"] / onp.max(bend["lengths"]) ** 2
-    out = dict(glide=force(slow, trim), full=force(fast, travel), dive=force(dive, most), dive_full=force(dive, travel), buckling=float(buckling))
+    out = dict(glide=force(slow, trim), full=force(fast, travel(params)), dive=force(dive, most), dive_full=force(dive, travel(params)), buckling=float(buckling))
     # A strut bowed by b shortens by pi^2 b^2 / 4 L, and its bow grows as 1 / (1 - P / Pe)
     P, L = out["dive"], bend["lengths"]
     grows = onp.sum(onp.pi**2 * bend["bow"] ** 2 / (4 * L) * ((1 - P / (onp.pi**2 * bend["EI"] / L**2)) ** -2 - 1))
@@ -603,10 +587,10 @@ def pushrod_loads(params: dict, perf: dict) -> dict:
 
 
 def servo_test_load(params: dict, perf: dict) -> float:
-    """What each servo must lift in its test [g, up to the next 10]: 1.5 times the most that the air asks of it within the flying limits and the rod's
+    """What each servo must lift in its test [g, up to the next 10]: `hardware.servo_margin` times the most that the air asks of it within the flying limits and the rod's
     friction (`pushrod_loads`). The one number for it: the build sequence, the page and its assumptions."""
     loads = pushrod_loads(params, perf)
-    return float(10 * onp.ceil(1.5 * (max(loads["full"], loads["dive"]) + loads["friction"]) / hw.g * 100))
+    return float(10 * onp.ceil(hw.servo_margin * (max(loads["full"], loads["dive"]) + loads["friction"]) / hw.g * 100))
 
 
 def guide_distances(params: dict) -> onp.ndarray:
@@ -730,7 +714,7 @@ def parts(params: dict) -> list:
                     placement=placement,
                     marks=[m * [1.0, mirror] for m in marks],
                     label=f"V-tail {piece}, {name}" + (f", {suffix[1:].replace('_', ' ')}" if suffix else "")
-                    + (f"; bevel its leading edge {bevel:g} deg, back from the outer face" if marks else ""),
+                    + (f"; bevel its leading edge {bevel(params):.3g} deg, back from the outer face" if marks else ""),
                     mean_thickness=None if suffix else thickness - panel_thickness(params) + panel_thickness(params, _centroid(outline)),
                     formed=[p @ panel_matrix(params, side)[:3, :3].T + panel_matrix(params, side)[:3, 3]
                             for p in formed_sections(params, piece, suffix[1:].split("_")[0] or "core")],
@@ -989,8 +973,7 @@ def strap_margins(params: dict, dive_speed: float) -> dict:
     lift = hw.ultimate_factor * pressure * hw.vtail_lift_coefficient_max * area
     mouth, tip = q["tip"] / MM, params["vtail_panel_span"]
     flight = lift * (center - mouth)
-    used = max(float(onp.max(v)) for v in structure.vtail_sheet_loads(params, pressure).values())
-    knock_force = flight / used / (tip - mouth - strap_lap / MM)  # Of the panel's strength, just outside the strap
+    knock_force = float(structure.vtail_tip_push(params))
     ### Tail first: the boom, a cantilever from the wing mount, stops the tail's share of the airplane's inertia
     outer, inner = (float(v) for v in geo.boom_diameters(params, 0.6))
     L = params["x_tail"] - params["wing_chords"][0]

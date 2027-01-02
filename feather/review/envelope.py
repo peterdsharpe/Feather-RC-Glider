@@ -9,6 +9,7 @@ import numpy as np
 
 from feather import blades
 from feather import design as d
+from feather import geometry as geo
 from feather import hardware as hw
 from feather import structure, transition
 from feather.analysis.structures import BAD_CASE as BAD
@@ -58,7 +59,8 @@ def sudden_pull(dsn, speed, apparent_mass) -> dict:
     from scipy.integrate import solve_ivp
     from scipy.interpolate import RegularGridInterpolator
 
-    alpha, rate, up = np.arange(-8.0, 20.0, 1.0), np.linspace(-4, 16, 6), np.array([-hw.ruddervator_travel, -12.0, 0.0, 12.0])
+    full = geo.ruddervator_travel(dsn.params)
+    alpha, rate, up = np.arange(-8.0, 20.0, 1.0), np.linspace(-4, 16, 6), np.array([-full, -12.0, 0.0, 12.0])
     A, Q = (v.ravel() for v in np.meshgrid(alpha, rate, indexing="ij"))
     tables = [_aero(dsn, e)(speed, A, Q) for e in up]
     lift, moment = (RegularGridInterpolator((up, alpha, rate), np.array([t[k].reshape(len(alpha), len(rate)) for t in tables])) for k in (0, 1))
@@ -68,7 +70,7 @@ def sudden_pull(dsn, speed, apparent_mass) -> dict:
         trim = float(np.interp(0, moment(np.c_[up, 0 * up + start_alpha, 0 * up])[::-1], up[::-1]))
     props = dsn.mass_props_TOGW
     slow, inertia = float(props.mass) / (float(props.mass) + apparent_mass), float(props.Iyy)
-    stick = lambda t: max(trim - (hw.ruddervator_travel + trim) * t / SERVO_TIME, -hw.ruddervator_travel)  # noqa: E731
+    stick = lambda t: max(trim - (full + trim) * t / SERVO_TIME, -full)  # noqa: E731
 
     def motion(t, x):
         at = (stick(t), np.degrees(x[0]), x[1])
@@ -84,7 +86,7 @@ def compute(params: dict, perf: dict) -> dict:
     from feather.analysis import flutter
     from feather.drawings import sequence
 
-    dsn, travel = d.make_design(params), hw.ruddervator_travel
+    dsn, travel = d.make_design(params), geo.ruddervator_travel(params)
     never = sequence.flight_limits(params, perf)["never"]
     speeds = np.arange(2.0, FASTEST + 0.01, 0.5)
     frame = flutter.Airplane(params)
@@ -218,11 +220,10 @@ def data(params: dict, perf: dict, page: dict, saved: dict | None) -> dict | Non
         twist=dict(speed=V, nominal=amplified(page["structure"]["aeroelastic"]["divergence_speed"]), bad=amplified(bad)),
         at=[dict(name=n, speed=v, nominal=(v / page["structure"]["aeroelastic"]["divergence_speed"]) ** 2, bad=(v / bad) ** 2) for n, v in
             (("maneuvering", maneuvering), ("never", never), ("dive", VD))],
-        bad_case=dict(softer=1 - BAD["balsa"], ahead=BAD["lift_ahead"]), measured=flight["measured"], hand=dict(by_hand(params), travel=hw.ruddervator_travel),
+        bad_case=dict(softer=1 - BAD["balsa"], ahead=BAD["lift_ahead"]), measured=flight["measured"], hand=dict(by_hand(params), travel=geo.ruddervator_travel(params)),
     )
 
 
 def by_hand(params: dict) -> dict:
     """For the relief by hand: the distance [m] from the CG to the tail's hinge, and the share of an elevator's turn that the whole panel would have to make for the same lift (thin airfoil)."""
-    h = np.arccos(1 - 2 * params["vtail_hinge_fraction"])
-    return dict(arm=float(params["x_tail"] - d.make_design(params).mass_props_TOGW.x_cg), effectiveness=float((np.pi - h + np.sin(h)) / np.pi))
+    return dict(arm=float(params["x_tail"] - d.make_design(params).mass_props_TOGW.x_cg), effectiveness=float(structure.ruddervator_effectiveness(params)))

@@ -6,9 +6,8 @@ import numpy as np
 import pytest
 
 from feather import design as d
-from feather import review
+from feather import review, structure
 from feather.analysis import flutter
-from feather.cad import tail
 from feather.review import sizing
 
 DESIGN = Path(__file__).parents[1] / "designs" / "feather.json"
@@ -26,10 +25,10 @@ def test_goland_wing():
 
 
 def test_the_hinge_moment_is_glauerts(params):
-    """In steady flow the strip's moment about the hinge is that of the linkage's loads (`tail.hinge_moment_coefficient`, on the flap's chord)."""
+    """In steady flow the strip's moment about the hinge is that of the linkage's loads (`structure.hinge_moment_coefficient`, on the flap's chord)."""
     hinge = params["vtail_hinge_fraction"]
     _, _, Ka, R, _, S0 = flutter.strip_air(0.5, hinge, 1.0, 1.0)
-    assert 2 * (R[2] * S0[2] - Ka[2, 2]) == pytest.approx(-tail.hinge_moment_coefficient(hinge) * (1 - hinge) ** 2, rel=1e-3)
+    assert 2 * (R[2] * S0[2] - Ka[2, 2]) == pytest.approx(-structure.hinge_moment_coefficient(hinge) * (1 - hinge) ** 2, rel=1e-3)
 
 
 def test_the_frame_weighs_what_the_airplane_does(params):

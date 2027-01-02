@@ -262,8 +262,8 @@ class Airplane(Frame):
         tail = last
         self.tail = tail
         ### The tail: the adapter, and the panels from its sockets' mouths
-        a, panel, h = geo.vtail_adapter(params), structure.vtail_panel(params, params["vtail_sheet_thickness"]), params["vtail_hinge_fraction"]
-        self._point(tail, np.array([(x_adapter + x_tail) / 2, 0, geo.boom_z]), float(a["mass"]) + hw.wear_tape_masses["tail"] + 2 * params["vtail_areal_density"] * params["vtail_hinge_fraction"] * params["vtail_chords"][0] * float(a["tab_tip"] - a["tab_root"]) + along(x_tail) * (x_tail - x_adapter))
+        a, panel, h = geo.vtail_adapter(params), structure.vtail_panel(params, params["vtail_sheet_thickness"]), lambda s: float(geo.vtail_hinge_fraction(params, s / params["vtail_panel_span"]))
+        self._point(tail, np.array([(x_adapter + x_tail) / 2, 0, geo.boom_z]), float(a["mass"]) + hw.wear_tape_masses["tail"] + 2 * params["vtail_areal_density"] * h(0.0) * params["vtail_chords"][0] * float(a["tab_tip"] - a["tab_root"]) + along(x_tail) * (x_tail - x_adapter))
         self.tail_slope = structure.helmbold(geo.vtail_aspect_ratio(params)) / (2 * np.pi)
         b_tail, mouth, moving = params["vtail_panel_span"], float(a["tab_tip"]), float(geo.vtail_moving_root(params))
         chord = lambda s: float(np.interp(s, np.asarray(geo.vtail_stations(params), float) * b_tail, geo.vtail_chords(params)))  # noqa: E731
@@ -274,15 +274,16 @@ class Airplane(Frame):
             point = lambda s, x: flip * np.array([float(v) for v in geo.vtail_point(params, s, x)])  # x aft of the hinge  # noqa: B023, E731
             normal = flip * np.array([float(v) for v in np.subtract(geo.vtail_point(params, 0, 0, 1.0), geo.vtail_point(params, 0, 0, 0.0))])
             s = np.linspace(mouth, b_tail, n_panel + 1)
-            axis = lambda s: point(s, -h * chord(s) / 2)  # The middle of the fixed part  # noqa: B023, E731
+            axis = lambda s: point(s, -h(s) * chord(s) / 2)  # The middle of the fixed part  # noqa: B023, E731
             last, flap = self._node(axis(mouth), on=tail), dict(mass=0.0, moment=0.0, inertia=0.0)
             for s0, s1 in zip(s, s[1:]):
                 mid, ds, here = (s0 + s1) / 2, s1 - s0, self._node(axis(s1))
                 c, pair = chord(mid), (last, here)
-                wide = h * c
+                hinge = h(mid)
+                wide = hinge * c
                 self.elements.append((last, here, _beam(self.T[last][0], self.T[here][0], skin * panel["bending_stiffness"] * wide, 1e2, skin * panel["torsional_stiffness"] * wide, normal), "tail"))
                 share = np.clip((s1 - moving) / ds, 0, 1)  # Of the strip that the ruddervator runs along
-                self._strip(pair, axis(mid), lambda x: point(mid, (x - h) * c), c, ds, normal, h, self.tail_slope, k if share > 0.5 else None)  # noqa: B023
+                self._strip(pair, axis(mid), lambda x: point(mid, (x - hinge) * c), c, ds, normal, hinge, self.tail_slope, k if share > 0.5 else None)  # noqa: B023
                 self._mass(pair, axis(mid), point(mid, -wide / 2), areal * wide * ds, areal * wide**3 / 12 * ds)
                 m, c_f = areal * (c - wide) * ds * share, c - wide
                 self._mass(pair, axis(mid), point(mid, c_f / 2), m, m * c_f**2 / 12, k, c_f / 2, normal)

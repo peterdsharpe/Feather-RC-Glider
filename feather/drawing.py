@@ -230,7 +230,7 @@ def vtail_root_section(params: dict):
     panel as built starts there (the model's runs on to the boom's axis, inside the adapter)."""
     s = float(geo.vtail_adapter(params)["tab_tip"])
     c = float(geo.vtail_root_chord(params, s))
-    h = params["vtail_hinge_fraction"]
+    h = geo.vtail_hinge_fraction(params, s / params["vtail_panel_span"])
     xz = np.asarray((geo.vtail_section(params, c) if transition.has_sheet_tail(params) else geo.vtail_airfoil).coordinates, dtype=float) * c
     return np.array([np.asarray(geo.vtail_point(params, s, x - h * c, z), dtype=float) for x, z in xz])
 
@@ -242,7 +242,7 @@ def vtail_adapter_side_outline(params: dict):
 
     a = {k: float(v) for k, v in geo.vtail_adapter(params).items()}
     c = float(geo.vtail_root_chord(params, a["tab_tip"]))
-    h, w, half = params["vtail_hinge_fraction"], a["wall"], a["socket_thickness"] / 2
+    h, w, half = geo.vtail_hinge_fraction(params, a["tab_tip"] / params["vtail_panel_span"]), a["wall"], a["socket_thickness"] / 2
     z_boom = geo.boom_z
     corners = [
         np.asarray(geo.vtail_point(params, s, x, z), dtype=float)
@@ -434,10 +434,10 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
         sheet.line(top(m(np.array([root, end]))), color=DIM, lw=THIN, ls=(0, (4, 2)), zorder=4)
     vle, vte = _wing_planform(vtail)
     # The hinge: one straight line from the ruddervator's root (the second section) to the tip
-    hinge = vle + params["vtail_hinge_fraction"] * (vte - vle)
+    hinge = np.array([np.asarray(geo.vtail_point(params, s, 0), dtype=float) for s in (float(geo.vtail_moving_root(params)), params["vtail_panel_span"])])
     for m in [lambda q: q, _mirror]:
         sheet.polygon(top(np.concatenate([m(vle), m(vte)[::-1]])), zorder=3)
-        sheet.line(top(m(hinge[[1, -1]])), color=DIM, lw=THIN, ls=(0, (4, 2)), zorder=4)
+        sheet.line(top(m(hinge)), color=DIM, lw=THIN, ls=(0, (4, 2)), zorder=4)
     sheet.polygon(top(_fuselage_outline(fuselage, 1)), lw=THIN * 1.5, zorder=4)
     prop = _propeller(dsn)
     c, r = prop["center"], prop["radius"]

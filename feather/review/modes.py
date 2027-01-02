@@ -16,6 +16,7 @@ import numpy as np
 
 import make_explorer
 from feather import design as dsn
+from feather import geometry as geo
 from feather import handling, structure, transition
 from feather import hardware as hw
 from feather.analysis import performance as pf
@@ -164,7 +165,7 @@ def variants(design, glide, lattice: dict | None) -> dict:
 
 def control(design, perf: dict) -> dict:
     """What the ruddervators do, and what is left of their travel in the turns."""
-    mass, method, travel = design.mass_props_TOGW, pf.analysis(design.params), hw.ruddervator_travel
+    mass, method, travel = design.mass_props_TOGW, pf.analysis(design.params), geo.ruddervator_travel(design.params)
     rows = []
     for glide in glides(perf):
         speed, alpha, elevator, gamma = glide

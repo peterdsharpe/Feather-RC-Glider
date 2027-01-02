@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from feather import design as d
+from feather import geometry as geo
 from feather import hardware as hw
 from feather import review
 from feather.review import envelope
@@ -36,7 +37,7 @@ def test_what_was_computed():
     for V, n in zip(saved["speed"], saved["pull"]):
         if n is not None and V > 3:
             assert 1 < n < V**2 * 0.5 * 1.225 * 0.254 * stall / (0.0669 * hw.g) + 0.2
-            assert n < 1 + V**2 * hand["effectiveness"] * np.radians(hw.ruddervator_travel + saved["sudden"]["trim"]) / (hw.g * hand["arm"])
+            assert n < 1 + V**2 * hand["effectiveness"] * np.radians(geo.ruddervator_travel(params) + saved["sudden"]["trim"]) / (hw.g * hand["arm"])
     assert saved["sudden"]["n"][0] == pytest.approx(1, abs=0.02)
     at = np.interp(saved["sudden"]["speed"], saved["speed"], [np.nan if n is None else n for n in saved["pull"]])
     assert max(saved["sudden"]["n"]) == pytest.approx(at, rel=0.05)

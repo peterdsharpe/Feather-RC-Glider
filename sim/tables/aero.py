@@ -82,12 +82,20 @@ def wing_sections(params):
     return out
 
 
+def hinge_fraction(params):
+    """The tail's one fraction of the chord ahead of its hinge. The flight model (`sim/flight`: `Tail::hinge_fraction`) has no other."""
+    h = np.ravel(params["vtail_hinge_fraction"])
+    if np.ptp(h) > 1e-3:
+        raise NotImplementedError(f"The simulator takes one hinge fraction for the whole tail panel; this design's goes from {h[0]:.3f} at the root to {h[-1]:.3f} at the tip (feather.geometry.vtail_hinge_fraction).")
+    return float(h[0])
+
+
 def tail_sections(params):
     """The same of the tail's sheet at its mean chord, without the last, by deflection, angle and Reynolds number."""
     section = geo.tail_airfoil(params)
     out = np.zeros((3, len(DEFLECTION), len(ALPHA), len(TAIL_RE)))
     for k, deflection in enumerate(DEFLECTION):
-        flap = asb.ControlSurface(name="ruddervator", hinge_point=params["vtail_hinge_fraction"], deflection_deg=deflection)
+        flap = asb.ControlSurface(name="ruddervator", hinge_point=hinge_fraction(params), deflection_deg=deflection)
         aero = grid(section, TAIL_RE, xtr_lower=1.0, control_surfaces=[flap])
         out[:, k] = aero["CL"], np.sqrt(aero["CD"]), aero["CM"]
     return out
@@ -189,7 +197,7 @@ def tail(params, performance):
     root_moment = panel_load * (structure.vtail_area_centroid(params) - tab["tab_tip"])
     return dict(
         x_hinge=params["x_tail"], z_hinge=geo.boom_z, span=span, dihedral=np.radians(params["vtail_dihedral"]), incidence=np.radians(params["vtail_incidence"]),
-        hinge_fraction=params["vtail_hinge_fraction"], moving_root=geo.vtail_moving_root(params), s=np.asarray(geo.vtail_stations(params)) * span,
+        hinge_fraction=hinge_fraction(params), moving_root=geo.vtail_moving_root(params), s=np.asarray(geo.vtail_stations(params)) * span,
         chord=np.asarray(geo.vtail_chords(params), dtype=float), areal_density=params["vtail_areal_density"], mount_mass=tab["mass"],
         root_moment_capacity=root_moment / max(float(adapter["bearing"]), float(adapter["cheeks"])),
         x_clamp=x_wing, boom_stiffness=1 / down[-1], boom_x=np.linspace(0, 1, 9), boom_bend=np.interp(np.linspace(0, 1, 9), x / x[-1], down / down[-1]),
@@ -204,12 +212,12 @@ def servos(params, performance):
 
     loads = cad.pushrod_loads(params, performance)
     return dict(
-        travel=np.radians(hw.ruddervator_travel), lever=cad.horn_hole_arm * 1e-3, play=np.radians(loads["play"]),
+        travel=np.radians(geo.ruddervator_travel(params)), lever=cad.horn_hole_arm(params) * 1e-3, play=np.radians(loads["play"]),
         compliance=np.radians(loads["give"]) / max(loads["dive"], 1e-9) if loads["dive"] else 0.0,  # [rad per N in the rod]
-        friction=loads["friction"], hinge_moment=cad.hinge_moment_coefficient(params["vtail_hinge_fraction"]),
+        friction=loads["friction"], hinge_moment=structure.hinge_moment_coefficient(hinge_fraction(params)),
         steps=1024.0,  # Of the receiver's 10-bit word over the stroke (judged)
         speed=60e-3,  # Of the servo [m/s]: 7 mm in 0.12 s, as Spektrum's linear servos in such bricks (judged; Buzzard publishes none)
-        force=0.8,  # At stall [N], with 80 g of the same (judged): what the air may ask of it
+        force=hw.servo_force,  # At stall [N]: what the air may ask of it
     )
 
 

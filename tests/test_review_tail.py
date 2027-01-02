@@ -104,7 +104,7 @@ def test_a_fairing_never_pays(built):
 def test_the_toed_in_cut_clears_as_drawn(built):
     params, perf = built
     c = topic.cut(params, perf)
-    a, b = (tail.vtail_panel(params, side, tail.travel).val().Solids()[1] for side in (1, -1))
+    a, b = (tail.vtail_panel(params, side, tail.travel(params)).val().Solids()[1] for side in (1, -1))
     assert c["gap"] == pytest.approx(a.distance(b), abs=0.02) and c["gap"] > 2 * tail.gap - 0.05
-    assert c["touch"] > tail.travel + 3 and c["gain"] == pytest.approx((c["start"][1] - c["start"][0]) * c["chord"] / 200)
+    assert c["touch"] > tail.travel(params) + 3 and c["gain"] == pytest.approx((c["start"][1] - c["start"][0]) * c["chord"] / 200)
     assert c["corner"]["frequency"] > 1000 and c["corner"]["bend"] < 0.01
