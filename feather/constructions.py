@@ -1100,7 +1100,7 @@ def rib_drag_coefficient(*args, **kwargs):
 # hot-wire pass of 1-2 min). From builders' reports: labels D (stated), S (a search's
 # snippet), I or "judged" (ours).
 TASK_MINUTES = dict(
-    setup=(90, "per wing: print the plan, true the building board, fix the jig rails (judged)"),
+    setup=(90, "per wing: print the plan, true the building board, measure the jig's seats and fix it (judged)"),
     cricut_mat=(10, "per mat: tape sheets on, load, unload, weed, sort the parts (judged)"),
     rib=(4, "per rib: free it, sand its edges, seat it in the jig, glue to web, D-box and TE (judged)"),
     rib_cap=(2, "per cap: cut a carbon strip to length, sand, glue on the rib's edge (judged; Joyner's practice)"),
