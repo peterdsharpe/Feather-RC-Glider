@@ -790,10 +790,12 @@ _SHEET_FIT = onp.linalg.pinv(onp.stack([comb(7, i) * _SHEET_X ** (i + 0.5) * (1 
 
 def vtail_least_chords(params: dict) -> tuple:
     """The least chord [m] of a ruddervator, and of the fixed part ahead of it, that can be made, at the panel's tip: half the hinge's tape or the bevel, whichever is
-    wider, and the sanded rear; half the tape and the rounded front."""
+    wider, and the sanded rear; the rounded front and half a millimeter of flat behind it, or half the tape, which may lie on the rear half of the front's ellipse, whichever is
+    wider: there that falls by 13% of half the sheet, 0.1 mm."""
     tape, thick = hw.vtail_hinge_tape_width / 2, vtail_sheet_thickness(params, 1.0)
     bevel = thick * np.tand(vtail_bevel(params))
-    return np.softmax(tape, bevel, softness=1e-4) + params.get("vtail_rear_taper", hw.vtail_rear_taper), tape + params.get("vtail_nose_length", thick / 2)
+    nose = params.get("vtail_nose_length", thick / 2)
+    return np.softmax(tape, bevel, softness=1e-4) + params.get("vtail_rear_taper", hw.vtail_rear_taper), np.softmax(nose + 0.5e-3, tape + nose / 2, softness=1e-4)
 
 
 def vtail_horn_room(params: dict):
