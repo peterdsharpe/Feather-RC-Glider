@@ -636,7 +636,8 @@ def test_build_sequence_of_a_glassed_box(tmp_path):
         assert at("Wet the top sheets") < weigh[-1] < at("Close the box") and len(weigh) == (2 if face == "both" else 1) and (face == "top" or at("Bottom D-box sheets first") < weigh[0] < at("Rib tails down"))
         assert f"gained {top['gain']:.1f} g, {top['most']:.1f} at most" in steps["D-box and ribs"][weigh[-1]]
         ctx = dict(parts=builtup.parts(q), sheets={}, standin=False)
-        assert [page.title for page in details.sheet_jig_section(q, None, ctx)] == ["Tooling: section through the jig", "Tooling: glass on the D-box"]
+        pages = details.sheet_jig_section(q, None, ctx)
+        assert [page.title for page in pages] == ["Tooling: section through the jig", "Tooling: glass on the D-box"] and not text_overlaps(pages[1].fig)
     assert not any("lass coupon" in s for s in bare["Trial pieces"]) and any("swings to and fro" in s for s in bare["Trial pieces"])
 
 

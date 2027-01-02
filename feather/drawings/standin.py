@@ -49,6 +49,7 @@ def _model(params, y):
     else:
         layers = np.interp(eta, geo.wing_stations(params), np.asarray(params["cap_layers"], dtype=float))
     v = {**v, "cap_layers": np.atleast_1d(layers)}
+    v.pop("skin_share", None)  # (Nothing of it is asked here)
     return con.section(geo.wing_airfoil_at(params, eta), c, con.settings_of(params), v, params["spar_x_over_c"])
 
 

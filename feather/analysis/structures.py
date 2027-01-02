@@ -434,7 +434,7 @@ def rib_beams(dsn: d.Design, perf: dict) -> dict:
         return onp.interp(eta, onp.asarray(ws["eta"], dtype=float), onp.asarray(v, dtype=float) * onp.ones(len(ws["eta"])))
 
     chord = onp.asarray(geo.wing_chords(params, eta), dtype=float)
-    var = {**var, "rib_spacing": s, "cap_layers": at_ribs(var["cap_layers"])}
+    var = {**var, "rib_spacing": s, "cap_layers": at_ribs(var["cap_layers"]), **({"skin_share": at_ribs(var["skin_share"])} if "skin_share" in var else {})}
     sec = cs.section(geo.wing_airfoil_at(params, eta), chord, sv, var, x_spar)
     prof, L, t, t_c = sec["profile"], sec["L_aft"], sv.rib_sheet, float(var["rib_cap_thickness"])
     n_x = len(cs._XI) - 3  # To where rib_tail_strength looks

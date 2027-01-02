@@ -864,6 +864,21 @@ def test_stronger_skin_ends():
     assert all(v[0] == pytest.approx(1) for v in cs.skin_end_constraints(to_tip, cs.wing_structure(to_tip), moment, torque, strip).values())
 
 
+def test_glass_at_other_stations():
+    """What looks at the section between the wing's stations, at a cap layer's end or at the ribs, sees the glass there: all of it well inboard of its end, none outboard."""
+    layered = {k: v for k, v in A_GENTLE.items() if k != "cap_layers"} | {"cap_ends": [0.5, 0.3]}
+    moment, shear = (v * onp.linspace(1, 0, len(geo.wing_stations(A_GENTLE))) for v in (0.3, 0.8))
+    ends = {end: cs.cap_end_constraints(q, cs.wing_structure(q), moment, shear, 3.0) for end, q in ((e, skinned(layered, e, dbox_glass="top")) for e in (0.0, 0.1, 0.9, 1.0))}
+    for k, v in ends[1.0].items():
+        assert onp.shape(v) == (2,), k
+        onp.testing.assert_allclose(ends[0.9][k], v, atol=1e-9)
+        onp.testing.assert_allclose(ends[0.1][k], ends[0.0][k], atol=1e-9)
+    assert onp.all(ends[1.0]["dbox_buckling_1g_at_cap_ends"] > ends[0.0]["dbox_buckling_1g_at_cap_ends"])
+    perf = json.loads((Path(__file__).parent / "data/A_gentle_small.performance.json").read_text())
+    grams = [structures.rib_beams(d.make_design(q), perf)["grams"] for q in (A_GENTLE, skinned(A_GENTLE, 0.4, dbox_glass="both"))]
+    assert set(grams[0]) == set(grams[1]) and all(onp.shape(grams[0][k]) == onp.shape(grams[1][k]) for k in grams[0])
+
+
 def test_choices_that_no_part_has():
     """What only the sizing knows stops the CAD, rather than going missing there; and glass that ends between two ribs."""
     from feather.drawings import standin

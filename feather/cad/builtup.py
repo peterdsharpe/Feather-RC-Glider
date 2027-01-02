@@ -486,6 +486,8 @@ class Station:
         # The model's section at this chord, with the cap layers present here
         self.n_layers = layers_at(params, y) if n_layers is None else n_layers
         variables = dict(C.variables_of(params), cap_layers=float(self.n_layers))
+        if "skin_share" in variables:
+            variables["skin_share"] = float(self.y <= rib_stations(params)[C.glass_end(params)] + 1e-6)
         self.model = C.section(airfoil, np.array([self.c / MM]), self.sv, variables, params["spar_x_over_c"])  # Of one station
         self.t_skin = float(self.model["t_skin"]) * MM
         self.t_web = self.sv.web_sheet * MM

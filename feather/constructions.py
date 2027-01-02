@@ -1387,6 +1387,8 @@ def cap_end_constraints(params: dict, ws: dict, moment_1g, shear_1g, n_ultimate,
     chord = np.array([np.sum(hat * chords) for hat in hats])
     shear = np.array([np.sum(hat * shear_1g) for hat in hats])
     strip_force = None if strip_force_1g is None else np.array([np.sum(hat * strip_force_1g) for hat in hats])
+    if "skin_share" in variables:  # Of the D-box's stronger skin there
+        variables["skin_share"] = np.array([np.sum(hat * variables["skin_share"]) for hat in hats])
     moment = moment_1g[0] - ws["spar_length_factor"] * ws["half_span"] * np.array([np.sum(i * shear_1g) for i in integrals])
 
     def at(layers):
