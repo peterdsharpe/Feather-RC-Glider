@@ -282,7 +282,8 @@ def _sheet_test(params) -> list:
     q = sheet_swing(params)
     return [f"Choose the D-box's sheets, {con.settings_of(params).dbox_sheet * MM:.1f} mm: weigh six whole ones, straight in the grain, no dark streaks. Pass: {0.9 * q['mass']:.1f} to {1.1 * q['mass']:.1f} g each.",
             f"Cut a strip {q['wide']:.0f} mm wide off each one's edge. Hang it by its end, {q['long']:.0f} mm free, and tape a {q['bar']:.0f} mm steel rod of {q['weight']:.0f} g, by its middle, across the lower end.",
-            f"Turn the rod by 10 deg, no more, and let go. Pass: {q['swings']} swings to and fro in about {q['time']:.0f} s. Slower is softer: over {q['soft']:.0f} s, not for the D-box. Keep the quickest four for it" + (", the best two for the bottom." if con.settings_of(params).dbox_glass == "top" and con.glass_end(params) else ".")]
+            f"Turn the rod by 10 deg, no more, and let go. Pass: {q['swings']} swings to and fro in about {q['time']:.0f} s. Slower is softer: over {q['soft']:.0f} s, not for the D-box. Keep the quickest four for it" + (", the best two for the bottom." if con.settings_of(params).dbox_glass == "top" and con.glass_end(params) else "."),
+            "Wet a small offcut of each kept sheet, and bend it across its grain round an 8 mm drill's shank. Pass: no crack. Sheet with a mottled face (C-grain) is the stiffest in shear, and the first to crack."]
 
 
 def _glass_coupons(params) -> list:
