@@ -8,7 +8,6 @@ import pytest
 from feather import design as d
 from feather import review, structure
 from feather.analysis import flutter
-from feather.cad import tail
 from feather.review import sizing
 
 DESIGN = Path(__file__).parents[1] / "designs" / "feather.json"
