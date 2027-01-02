@@ -203,7 +203,7 @@ def test_package_legible(name, changes, tmp_path, monkeypatch):
         bill = " ".join(s for s in flat if "Bill of materials" in s)
         assert all(w in bill for w in ("rohacell", "1.5 mm sheet", "25 g/m^2 E-glass, style 106", "nitrate dope", "slow epoxy", "foam tape"))
         half = params["span"] / 2e-3
-        assert f"D-box joints at y {half / 2:.1f}" in sheets["Wing half plan ("] and f"cap layers end at y {half / 2:.1f}" in sheets["Wing half plan ("]
+        assert "D-box joints" not in sheets["Wing half plan ("] and f"cap layers end at y {half / 2:.1f}" in sheets["Wing half plan ("]
         assert "riblets: 24 a half" in sheets["Wing half plan ("]
     assert any("Foam:" in s for s in flat) == (kind in ("H", "B'", "B"))  # The foam sheet only where there is foam
     assert any("Ribs at 1:1" in s for s in flat) == (kind in ("A", "A'", "H"))
@@ -459,7 +459,7 @@ def test_build_sequence(name):
     assert not any(w in step for step in text for w in ("margin", "MPa", "N mm", "washout"))
     assert sum("Pass: " in step for step in text) > 60
     # The servos before anything is built: the one test that can stop the design (Peter's reviewer, 2026-12-30)
-    in_order("Set the brick up by USB", "First the servos", "Try the mix", "Read the brick's current idle", "Measure each servo's stroke", "from each arm", "Make a trial cut", "Make a trial root joint", "Glue it first as the wing's right half", "Then as its left half", "Load the trial root joint", "until the trial rib breaks", "until the rib folds",
+    in_order("Set the brick up by USB", "First the servos", "Try the mix", "Read the brick's current idle", "Measure each servo's stroke", "from each arm", "Trial cut, all else hidden", "Make a trial root joint", "Glue it first as the wing's right half", "Then as its left half", "Load the trial root joint", "until the trial rib breaks", "until the rib folds",
              "Print jig_fit_coupon", "Bevel the two root ribs", "glue each bottom cap", "Measure the seats", "Fix the jig on the plan", "Bottom D-box sheets first", "Rib tails down", "Look along the span", "Slide the bottom spar cap", "Then glue the tails", "Glue in the rib noses", "straightedge laid across two ribs", "Saw two braces", "Abrade both braces", "Hold a multimeter from the brace", "Set it in slow epoxy, no CA",
              "Top cap into the notches", "Lay a sandbag on the right half's top cap", "straightedge across ribs 00 and 01", "Close the box on the jig", "Off the jig", "Measure how stiff the closed D-box", "Then sand the nose round", "Dry-fit the halves",
              "Join, standing in the seats", "The twist, first check", "The halves against each other", "Drill the wing's two screw holes", "Proof-load the joint", "Seal the bare D-box", "First try the iron and the film on a frame",
