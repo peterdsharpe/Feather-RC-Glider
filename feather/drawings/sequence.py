@@ -365,7 +365,7 @@ def _wing_ribbed(params, perf, sheets) -> list:
         one = len([p for p in builtup.parts(params) if p.group == "dbox"]) == 2  # Top and bottom
         jig_ = [
             f"Lay each mat's sheets side by side, butted and taped, not glued: as many as its legend says (cut/), {hw.cricut_wood[1] * MM:.0f} mm long, a third one cut to {min(nesting.SHEETS) * MM:.0f} wide. No wider: the wood passes under the star wheels.",
-            "Cover the back of the web's sheet with low-tack tape first: it goes through the cut, and carries the pieces.",
+            "First cover the back of the web's sheet with low-tack tape where its pieces (W) lie on the mat: cut with them, it carries them.",
             "Cut the parts (cut/). Those whose code begins with S are a spare set of ribs: put them by.",
             f"Cut the D-box's sheets by hand{', each in one length,' if one else ''} on {bom.BALSA_LENGTH:.0f} mm sheets, along their templates (templates/), printed at full size. The tongue at the top ones' root stays on.",
             *_bevel(params, sheets),
@@ -392,7 +392,7 @@ def _wing_ribbed(params, perf, sheets) -> list:
             f"Glue in the rib noses, each along its bottom cap's front end. The root has none: the block goes there. First sand each front end to the LE strip, which runs back {slants}. Pass: it lies flat on it.",
             *(["Glue in the riblets (RL) like the noses, on the cap, each at its notch in the cradle's shelf (their y: the table after 'Ribs, full size'). Pass: each touches a straightedge laid across two ribs."] if len(builtup.riblet_stations(params)) else []),
             *fit,
-            f"Glue the web pieces on the bottom cap with CA, in their numbers' order, plumb against the web squares, from y {y0:.0f} (the brace's end) to {y1:.0f}. A touch of CA in each butt between two: it carries the shear.",
+            f"Glue the web pieces on the bottom cap with CA, in their numbers' order, plumb against the noses' square ends, from y {y0:.0f} (the brace's end) to {y1:.0f}. A touch of CA in each butt between two: it carries the shear.",
             "Once it has set, pull their tape off upward, before any glue goes on the ribs' ends.",
             f"Medium CA where ribs and riblets end on the web: cut square, they touch it at one corner, and stand {spar * jig.rib_sheet(params):.1f} mm off at the other.",
             *_wedge(params),
@@ -484,7 +484,7 @@ def _wing_ribbed(params, perf, sheets) -> list:
             f"The film's adhesive goes on {aft}, on the TE strip, the root and the tip rib, and in a thin line on the top cap of every rib between: the film keeps them upright. Let it dry.",
             f"Set the iron on scrap: about {STICK} C to stick the film, {SHRINK} C to shrink it (judged; the labels win). Keep it off the jig, whose LW-PLA softens near 60 C{'' if box else ' and whose foam melts'}."]
     cradle = [f"For the shrinking, lay a half in its cradle, sandbags on the nose from its front edge to the spar. The other half's tip stands {up:.0f} mm up: prop it at the tip rib and at mid-span.",
-              f"Take the TE rest off the board. Lay card and a folded cloth over the {'cradle' if box else 'rail'} behind the spar, under the open bays."]
+              "Take the TE rest off the board. Lay card and a folded cloth over the ribs' front seats, under the open bays."]
     behind = "Keep the iron behind the spar cap, never over the cradle, and move on after a second or two. Leave the sandbags on until the film is cold."
     if kind == "A'":
         film = [

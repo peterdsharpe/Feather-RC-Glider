@@ -10,8 +10,8 @@ On A and A' the D-box, whose closed box alone holds the washout, is closed in th
 top sheet, pressed down into the cradle. Everything lifts straight up:
 
 - cradle (`jig_cradle`, A, A'): a printed trough whose top is the outer lower surface, from a shelf at the leading
-  edge's height (to tape the sheet's front edge to) to the spar caps' aft edge, ruled between ribs, in keyed pieces; behind it, in the same print,
-  a flat ledge on which each rib has its front seat. On H, whose nose lies in foam, the ledge is a rail of its own (`jig_rail`);
+  edge's height (to tape the sheet's front edge to) to the spar caps' aft edge, ruled between ribs, in keyed pieces; behind it, in the same print, each rib's
+  front seat. On H, whose nose lies in foam, a rail of their own joins them (`jig_rail`);
 - rest (`jig_rest`) under the trailing-edge strip, whose top is at the height of the strip at every rib, ruled
   between ribs, with a lip behind it, pockets for the strip's splices and the ribs' ends, and each rib's rear seat;
 - a seat: a floor of the shape of the bottom cap's outer face, `SEAT` long, and at its end toward the other seat, clear of the gussets, a cheek on either side, as far apart as the rib
@@ -20,8 +20,6 @@ top sheet, pressed down into the cradle. Everything lifts straight up:
   the plane of symmetry, canted by the dihedral: its seats lean as it does and are open inboard;
 - root fence (`jig_root_fence`): a wedge taped down inboard of the root rib, its face the plane of symmetry: it
   sets the root rib's cant, holds it in its open seats, and stops every member's root end. It comes away first;
-- web squares (`jig_web_square`): blocks that stand on the cradle's ledge, with a vertical face to hold a web piece plumb
-  on the bottom cap while its glue sets;
 - nose gauges (`jig_nose_gauge`, A, A'), one per rib: a plate with a slot of the outer section's shape, `NOSE_REACH` back from the
   leading edge, square to the chord: the nose is sanded until the slot goes on with no light round it. Small notches in its
   front edge count its rib, one more than its number. It is turned over for the left half;
@@ -73,7 +71,7 @@ CHEEK = (3.0, 3.0)  # [mm] Thick, and high over a seat's floor (judged), but und
 CHEEK_SHARE = 0.4  # Of a seat's length (judged), or as much as the gussets leave, `CHEEK_MIN` [mm] at least
 CHEEK_MIN = 2.0
 CHEEK_UNDER = 0.5  # [mm] (judged: clear of the top cap's glue)
-LEDGE = 1.0  # [mm] The ledge behind the cradle, under the lowest of a seat's floor (judged)
+LEDGE = 1.0  # [mm] What joins the front seats to the cradle, or to one another, under the lowest of their floors (judged)
 REST_WIDTH = 8.0  # [mm] Of a rest, chordwise (judged)
 LIP = 1.0  # [mm] Height of a rest's lips at most (judged)
 SPLICE_ROOM = 1.0  # [mm] Under a splice of the trailing-edge strip in its pocket in the rest: a slip of foam tape and film (`hardware`'s 1 mm tape; judged)
@@ -93,8 +91,6 @@ V_BASE = 5.0  # [mm] Under the V-block's apex (judged)
 TIP_STAND_ETA = 0.45  # Fraction of the half-span at which a tip stand carries the half (judged)
 TIP_STAND_SIZE = 30.0  # [mm] Square footprint of a tip stand (judged)
 TWIST = (0.25, 0.5)  # [deg] A rib may stand off the design's angle, and the most (judged: Peter does not accept 1 to 2)
-WEB_SQUARE = 20.0  # [mm] Along the span, of a web square (judged)
-WEB_SQUARES = 4  # A half's set (judged)
 BEVEL_GUIDE = (30.0, 25.0, 20.0)  # [mm] Of the bevel guide: along the edge, away from it, high (judged: a grip for two fingers)
 BEVEL_CROWN = 60.0  # [mm] The radius of its face along the edge (judged: less than that of the ribs' hollow lower edge, so that it touches all along)
 # The airplane's box, which is its stand at the field: two saddles of soft foam under the wing's nose, a rib each side
@@ -474,7 +470,7 @@ def _seat(params, i, x0, x1) -> cq.Solid:
 
 
 def _ledge(params) -> tuple:
-    """(y, x, z) [mm] of the ledge behind the spar, along the ribs' front seats: its aft edge and its top, at each rib."""
+    """(y, x, z) [mm] of what joins the front seats behind the spar: its aft edge and its top, at each rib."""
     ends = np.array([(front[1], float(_under(params, i, *front)[:, 1].min()) - LEDGE) for i, (front, _) in enumerate(seats(params))])
     return rib_stations(params), ends[:, 0], ends[:, 1]
 
@@ -514,7 +510,7 @@ def _rest(params) -> Strip:
 
 
 def _rail(params) -> Strip:
-    """The ledge of H, a strip of its own behind the spar, with the ribs' front seats."""
+    """The rail of H, behind the spar, with the ribs' front seats."""
     zb, (y, aft, top) = board_z(params), _ledge(params)
     t = rib_sheet(params)
     front = np.array([a - 1 for (a, _), _ in seats(params)])
@@ -525,7 +521,7 @@ def _rail(params) -> Strip:
 
 def _cradle(params) -> Strip:
     """The D-box's cradle (A, A'): `_cradle_sections`' at the root, the ribs and the planform's breaks, cut at the root by
-    the plane of symmetry; across its shelf, which the sheets leave open, a notch at each riblet (`TICK`); on its ledge the ribs' front seats."""
+    the plane of symmetry; across its shelf, which the sheets leave open, a notch at each riblet (`TICK`); on its aft face the ribs' front seats."""
     ys = np.unique(np.round(np.r_[rib_stations(params), geo.wing_breaks(params) * half_span(params)], 6))  # (A break at a rib once)
     sections = [_cradle_section(params, y) for y in ys]
     sections[0] = sections[0] + (sections[0] - sections[1]) * 10.0 / (ys[1] - ys[0])  # Straight on past the plane of symmetry, with no bend where the cut is
@@ -533,7 +529,12 @@ def _cradle(params) -> Strip:
     for y in _builtup().riblet_stations(params):
         x, z = (float(np.interp(y, strip.y, [s[-1, k] for s in strip.sections])) for k in (0, 1))  # The shelf's front edge
         strip.slots.append(cq.Solid.makeBox(CRADLE_MARGIN + 0.5, TICK[0], 20.0, cq.Vector(x - 1, y - TICK[0] / 2, z - TICK[1])))
-    strip.seats = tuple(_seat(params, i, *front) for i, (front, _) in enumerate(seats(params)))
+    joined = []
+    for i, ((x0, x1), _) in enumerate(seats(params)):
+        zb, top, aft = board_z(params), float(_ledge(params)[2][i]), float(np.interp(rib_stations(params)[i], strip.y, strip.x_extent()[:, 1]))
+        foot = _leaning([(aft - 2, zb), (x0 + 1, zb), (x0 + 1, top), (aft - 2, top)], *rib_plane(params, i), rib_sheet(params) + FIT + 2 * CHEEK[0])
+        joined.append(_seat(params, i, x0, x1).fuse(foot.cut(_root_cutter(params)) if i == 0 else foot))
+    strip.seats = tuple(joined)
     return strip
 
 
@@ -619,25 +620,6 @@ def _bevel_guide(params) -> cq.Solid:
     return _clean(cq.Solid.makeBox(w, deep, h, cq.Vector(-w / 2, 0, 0)).intersect(round_))
 
 
-def _web_square(params) -> cq.Solid:
-    """A block that stands on the cradle's ledge, its vertical face (x = 0) against a web piece's aft face, over the
-    bottom cap; as high as the highest web's top."""
-    sv = settings(params)
-    tops, notches = [], []
-    for y, aft, ledge in zip(*_ledge(params)):
-        sec = _sec(params, y)
-        x_spar = float(geo.spar_x(params, y / half_span(params))) * MM
-        xs, zu, zl = outer_section(params, y)
-        skin, stack = float(np.ravel(sec["t_skin"])[0]) * MM, float(np.ravel(sec["stack"])[0]) * MM
-        tops.append(float(np.interp(x_spar, xs, zu)) - skin - stack - ledge)
-        notches.append(float(np.interp(x_spar, xs, zl)) + skin + stack + CLEAR / 2 - ledge)
-    front = (spar_member_width(params, 0.0) - sv.web_sheet * MM) / 2 + CLEAR  # The ledge's, behind the cap
-    foot = SEAT
-    pts = [(front, 0), (front + foot, 0), (front + foot, 3.0), (front + 4.0, max(tops)), (0, max(tops)), (0, max(notches)),
-           (front, max(notches))]
-    return _prism([(p[0], 0, p[1]) for p in pts], (0, WEB_SQUARE, 0))
-
-
 ##### The foam wings' cradles, and the joining jig
 
 
@@ -650,7 +632,7 @@ def _cradles(params) -> list:
 def _cradle_section(params, y) -> np.ndarray:
     """A cradle's section at y: (N, 2) polygon of (x, z) [mm], its top the outer lower surface behind a shelf at the
     leading edge's height; over the whole chord (B', B), or under the D-box (A, A': to the
-    caps' aft edge, and behind it the ledge) or H's nose (to their front edge)."""
+    caps' aft edge) or H's nose (to their front edge)."""
     z0 = datum_z(params)
     x, zu, zl = outer_section(params, y)
     if ribbed(params):
@@ -660,9 +642,6 @@ def _cradle_section(params, y) -> np.ndarray:
         xs = x[0] + (x_end - x[0]) * (0.15 * s + 0.85 * (1 - np.cos(np.pi / 2 * s)))  # Closer at the nose, but no closer than can be printed
         zs = np.interp(xs, x, zl)
         aft = [(xs[-1], z0)]
-        if side == 1:
-            x_l, z_l = (float(np.interp(y, _ledge(params)[0], q)) for q in _ledge(params)[1:])
-            aft = [(x_l, z0), (x_l, z_l), (xs[-1], z_l)]
     else:
         xs, zs = x, zl
         aft = [(xs[-1] + CRADLE_MARGIN, z0), (xs[-1] + CRADLE_MARGIN, zs[-1])]
@@ -880,8 +859,6 @@ def parts(params) -> list:
             for i in range(len(ys)):
                 printed(f"jig_nose_gauge_{i:02d}", "jig_nose_gauge", _nose_gauge(params, i), lay=_rx(np.pi / 2), twin=False,
                         label=f"Nose gauge at rib {i:02d}, nose radius {nose_radius(params, ys[i]):.2f} mm; {i + 1} notches")
-            printed("jig_web_square", "jig_web_square", _web_square(params), quantity=WEB_SQUARES, twin=False, frame="own",
-                    label="Holds the web plumb; stands on the cradle's ledge")
     if params["wing_construction"] not in con._BUILT_UP:
         foam = hw.foam_cores[settings(params).foam]
         for k, c in enumerate(_cradles(params)):

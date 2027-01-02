@@ -94,7 +94,7 @@ JUDGED_USE = {  # (module, name or its prefix): the constructions that use a jud
     ("constructions", "TASK_MINUTES"): (),  # The page's hours show each task's
     ("hardware", "dbox_sealer_areal_density"): ("A", "A'"), ("hardware", "carbon_tissue"): ("B'",), ("hardware", "foam_shear_to_compressive"): FOAM, ("hardware", "mylar_"): RIBBED, ("cad.builtup", "BOARD_ROOM"): RIBBED, ("cad.builtup", "RIB_CAP_SCARF"): RIBBED,
     ("cad.builtup", "FILM_GLUE_MARGIN"): RIBBED, ("cad.builtup", "DEPTH_MIN"): RIBBED,
-    ("cad.jig", "CRADLE_FLOOR"): ("B'", "B"), ("cad.jig", "CRADLE_INFILL"): ("A", "A'"), ("cad.jig", "WEB_SQUARE"): ("A", "A'"),
+    ("cad.jig", "CRADLE_FLOOR"): ("B'", "B"), ("cad.jig", "CRADLE_INFILL"): ("A", "A'"),
     ("cad.jig", "FENCE_"): RIBBED, ("cad.jig", "SEAT"): RIBBED, ("cad.jig", "CHEEK"): RIBBED, ("cad.jig", "LEDGE"): RIBBED, ("cad.jig", "JOIN_"): RIBBED, ("cad.jig", "V_ARM"): ("B'", "B"),
     ("cad.jig", "V_WIDTH"): ("B'", "B"), ("cad.jig", "TIP_STAND_"): ("B'", "B"), ("cad.jig", "REST_"): RIBBED, ("cad.jig", "LIP"): RIBBED,
     ("cad.jig", "GAUGE_"): RIBBED, ("cad.jig", "FIT"): RIBBED,

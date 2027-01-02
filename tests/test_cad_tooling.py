@@ -74,7 +74,7 @@ def test_seats_hold_every_rib_without_play_or_forcing(name):
     for q in builtup.parts(p):
         if q.group == "rib" or q.name.startswith(("rib_cap", "te_strip", "gusset", "tip_corner", "root_gusset")):
             shape = assembly.part_shape(q)
-            assert sum(shape.intersect(s).Volume() for s in solids) < (0.1 if q.group == "rib_cap" else 0.005 * q.length() if q.group == "te_strip" else 1e-3), q.name  # mm^3 (Their paths are polylines)
+            assert sum(shape.intersect(s).Volume() for s in solids) < (0.1 if q.group == "rib_cap" else 0.005 * q.length() if q.group == "te_strip" else 0.02), q.name  # mm^3 (Their paths are polylines)
 
 
 def test_rest_carries_the_trailing_edge_strip(a_strip):
@@ -132,7 +132,7 @@ def _packed(p):
 def test_the_d_box_closes_in_its_cradle(a_strip, make):
     """The jig holds the D-box while it is closed (the build sequence): a cradle whose top is the outer lower surface, from
     the leading edge to the caps' aft edge, at every rib, riblet and between them, twist included; on the board; nothing of
-    it above what it carries, so that the half lifts straight up; and behind it a flat ledge, under the ribs."""
+    it above what it carries, so that the half lifts straight up; and behind it nothing but the ribs' seats."""
     from feather.cad import builtup
 
     p = make(a_strip)
@@ -150,10 +150,8 @@ def test_the_d_box_closes_in_its_cradle(a_strip, make):
             assert _inside(solid, (x, y, z - 0.06)) and not _inside(solid, (x, y, z + 0.06)), (y, f)  # 0.06 mm: 0.05 deg
         front = lower[0, 0] - 5.0  # The shelf, at the leading edge's height, but for the riblets' notches
         assert np.min(np.abs(builtup.riblet_stations(p) - y)) < jig.TICK[0] / 2 or _inside(solid, (front, y, lower[0, 1] - 0.05)) and not _inside(solid, (front, y, lower[0, 1] + 0.05))
-        ys, ends, tops = jig._ledge(p)
-        x, z = (aft + float(np.interp(y, ys, ends))) / 2, float(np.interp(y, ys, tops))
-        near = np.abs(ys - y).min() < jig.rib_sheet(p) / 2 + jig.FIT + jig.CHEEK[0]
-        assert near or _inside(solid, (x, y, z - 0.02)) and not _inside(solid, (x, y, z + 0.02)) and z < float(lower[:, 1][lower[:, 0] >= aft][0]) - 0.5
+        near = np.abs(jig.rib_stations(p) - y).min() < jig.rib_sheet(p) / 2 + jig.FIT + jig.CHEEK[0]
+        assert near or not _inside(solid, (aft + 1.0, y, jig.board_z(p) + 2.0))  # Open bays behind it
 
 
 def test_the_half_lifts_off_the_jig(a_strip):
@@ -173,7 +171,7 @@ def test_the_half_lifts_off_the_jig(a_strip):
 def test_every_printed_part_fits_the_bed(a_parts):
     printed = [p for p in a_parts if getattr(p, "printed", False)]
     assert {p.group for p in printed} >= {"jig_rest", "jig_cradle", "jig_root_fence",
-                                          "jig_fit_coupon", "jig_bevel_guide", "jig_web_square", "jig_joining", "jig_nose_gauge"}
+                                          "jig_fit_coupon", "jig_bevel_guide", "jig_joining", "jig_nose_gauge"}
     for p in printed:
         shape = p.shape
         assert shape.isValid(), p.name

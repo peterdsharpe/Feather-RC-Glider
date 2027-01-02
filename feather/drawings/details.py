@@ -914,11 +914,12 @@ def sheet_jig_section(params, perf, ctx):
     floor = rest.slots[1].BoundingBox().zmin  # The second pocket
     a, b_ = rest.sections[k][:, 0].min(), rest.sections[k][:, 0].max()
     page.polygon(Q([[a, zb], [b_, zb], [b_, floor], [a, floor]]), fill=FILL["printed"], lw=dr.THIN * 1.5, zorder=2)
-    seats = jig.seats(params)[1]
+    seats, joined = jig.seats(params)[1], float(jig._ledge(params)[2][1])
+    page.polygon(Q([[cradle[:, 0].max() if built_up else seats[0][0], zb], [seats[0][0], zb], [seats[0][0], joined], [cradle[:, 0].max() if built_up else seats[0][0], joined]]), fill=FILL["printed"], lw=dr.THIN * 1.5, zorder=2)
     for x in seats:  # The floors, and beyond the rib the cheeks
-        low, held = jig._under(params, 1, *x), jig._cheeks(params, 1, *x)
+        low, held = jig._floor(params, 1, *x), jig._cheeks(params, 1, *x)
         page.polygon(Q([(x[0], zb), (x[1], zb), *low[::-1]]), fill=FILL["printed"], lw=dr.THIN * 1.5, zorder=2)
-        high = jig._under(params, 1, *held[:2])
+        high = low[(low[:, 0] > held[0] - 0.01) & (low[:, 0] < held[1] + 0.01)]
         page.polygon(Q([*high, *(high + [0.0, held[2]])[::-1]]), fill="#f3dfd0", lw=dr.THIN, zorder=1)
     for _, pts in pieces:
         page.polygon(Q(pts), fill=FILL["balsa"], lw=dr.THIN, zorder=3)
@@ -949,6 +950,7 @@ def sheet_jig_section(params, perf, ctx):
     page.line([R([y_f - jig.FENCE_DEPTH - 3, zb]), R([y_f + 20, zb])], lw=dr.OUTLINE)
     page.text(R([y_f - jig.FENCE_DEPTH, zb + h]) + [0, 0.12], f"At the root, from behind, 2:1: the root rib leans {params['wing_dihedral']:.2f} deg outboard", weight="bold")
     page.text(R([y_f - jig.FENCE_DEPTH + 2, zb + h / 2]), "root fence:\nremove first", size=dr.FONT - 0.5, zorder=9)
-    page.leader(R([y_f + t / 2 + h * 0.7 * c, zb + h * 0.7]), R([y_f + 18, zb + h * 0.75]), "root rib (its tail)")
+    middle = (low + top) / 2 - zb
+    page.leader(R([y_f + t / 2 + middle * c, zb + middle]), R([y_f + 18, zb + h * 0.9]), "root rib (its tail)")
     page.text(R([y_f + 18, zb + rh / 2]), "its front seat, open\ntoward the fence", size=dr.FONT - 0.5)
     return [page]
