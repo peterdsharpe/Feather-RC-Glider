@@ -69,8 +69,6 @@ def test_part_mesh_sits_where_the_cad_puts_it():
                     path=np.array([(80.0, 0, 5), (78, 400, 5), (70, 800, 3)]))
     place = np.array([(1, 0, 0, 0), (0, 0, 1, 200), (0, 1, 0, 0), (0, 0, 0, 1)], dtype=float)
     rib = FlatPart(name="rib", group="rib", material="balsa", thickness=0.8, density=100.0, outline=np.array([(0, 0), (150, 0), (150, 6), (0, 8)], dtype=float), placement=place)
-    tabbed = dataclasses.replace(rib, outline=np.array([(0, 0), (40, 0), (40, -9), (44, -9), (44, 0), (150, 0), (150, 6), (0, 8)], dtype=float),
-                                 marks=[np.array([(40.0, 0), (44, 0)])])
     band = StockPart(name="band", group="fastening", material="rubber", stock="loop", section=(1.1, 0.8), density=1e3,
                      path=np.array([(0.0, 0, 0), (0, 0, 20), (30, 0, 20), (30, 0, 20)]), mirrored_twin=False, frame="airplane")
     line = dataclasses.replace(band, name="line", section=(0.4,))
@@ -83,7 +81,6 @@ def test_part_mesh_sits_where_the_cad_puts_it():
         box = assembly.placed(params, part)[0][1].BoundingBox()  # The right half's
         assert points.min(axis=0) == pytest.approx([box.xmin, box.ymin, box.zmin], abs=0.3)
         assert points.max(axis=0) == pytest.approx([box.xmax, box.ymax, box.zmax], abs=0.3)
-    assert np.ptp(make_package.part_mesh(params, tabbed)[0], axis=0) == pytest.approx(np.ptp(make_package.part_mesh(params, rib)[0], axis=0), abs=1e-6)  # As it flies
 
     view = make_package.cad_mesh(params, [cap, rib, band, line, sheet])
     json.dumps(view, allow_nan=False)
@@ -130,7 +127,7 @@ def test_the_view_of_a_whole_design(gentle):
 SEEN = [
     (r"rib_\d+_(nose|tail)$|riblet_", "Ribs and riblets", "wing", "balsa"), (r"rib_(cap|joint)_", "Ribs and riblets", "wing", "carbon"),
     (r"spar_cap_|le_rod|te_(strip|splice)_", "Spar, leading and trailing edge", "wing", "carbon"), (r"dihedral_brace", "Spar, leading and trailing edge", "wing", "aluminium"),
-    (r"web_|le_strip|.*gusset|root_fillet", "Spar, leading and trailing edge", "wing", "balsa"), (r"dbox_", "D-box sheets", "wing", "balsa"), (r"film_", "Film", "wing", "film"),
+    (r"web_|le_strip|.*gusset", "Spar, leading and trailing edge", "wing", "balsa"), (r"dbox_", "D-box sheets", "wing", "balsa"), (r"film_", "Film", "wing", "film"),
     (r"vtail_(fixed|ruddervator)_(left|right)$", "V-tail", "tail", "foam"), (r"vtail_(.*_skin|strap_.*)$", "V-tail", "tail", "glass"), (r"vtail_hinge_tape_", "V-tail", "tail", "film"),
     (r"vtail_horn_", "Printed parts", "tail", "print"), (r"vtail_mount", "Printed parts", "tail", "foamed print"),
     (r"pushrod_guide_", "Printed parts", "boom", "print"), (r"pushrod_wire_", "Boom and pushrods", "boom", "steel"), (r"pushrod_|boom$", "Boom and pushrods", "boom", "carbon"),
@@ -751,14 +748,12 @@ def test_build_twist_asks_for_rudder(gentle):
 
 
 def test_hours_left_out_are_counted_from_the_parts():
-    minutes = dict(rib=[4, ""], tab_removal=[1, ""], rib_cap=[2, ""])
+    minutes = dict(rib=[4, ""], rib_cap=[2, ""])
     bom = [dict(group="rib", parts=f"rib_0{k}_{end}", quantity=2.0) for k in range(6) for end in ("nose", "tail")]
     bom.append(dict(group="brace", parts="te_splice_01 .. te_splice_04 (4)", quantity=8.0))
-    bom.append(dict(group="rib_cap", parts="rib_joint_00", quantity=2.0))
     rows = make_package.hours_left_out(dict(construction="A", hours=dict(counts=dict(rib=11.0), minutes=minutes)), bom)
     counts = {what.split(":")[0]: (n, each) for what, n, each in rows}
-    assert counts["A second root rib"] == (1, 9) and counts["A splice under a joint of the trailing-edge strip"][0] == 8
-    assert counts["A joint strip under the bottom spar cap, at each rib"][0] == 2
+    assert counts["A second root rib"] == (1, 8) and counts["A splice under a joint of the trailing-edge strip"][0] == 8
     assert make_package.hours_left_out(dict(construction="H"), bom) == []
 
 

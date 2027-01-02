@@ -446,7 +446,7 @@
   };
   const TASKS = {
     setup: 'Set up board and jig', cricut_mat: 'Cricut mats', rib: 'Ribs', rib_cap: 'Rib caps', riblet: 'Riblets',
-    tab_removal: 'Jig tabs off', cap_layer: 'Spar cap layers', web_piece: 'Web pieces', dbox_m: 'D-box sheeting',
+    cap_layer: 'Spar cap layers', web_piece: 'Web pieces', dbox_m: 'D-box sheeting', dbox_cut: 'Cutting the D-box’s sheets',
     le_m: 'Leading edge', te_m: 'Trailing edge', sanding_m2: 'Sanding the frame', cover_panel: 'Film panels',
     cover_m2: 'Film: iron and shrink', cover_rib: 'Bottom film to ribs', join: 'Join halves, tips',
     hotwire_setup: 'Hot-wire setups', hotwire_pass: 'Hot-wire passes', slot: 'Spar slots', panel_joint: 'Core joints',

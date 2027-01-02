@@ -4,7 +4,7 @@ section the air sees, and Peter's hands-on hours to build it (campaign of 2026-1
 
 Five constructions (`CONSTRUCTIONS`):
 
-- "A", built up, free-flight style: Cricut-cut balsa ribs (grain along the chord) with jig tabs, carbon
+- "A", built up, free-flight style: Cricut-cut balsa ribs (grain along the chord), carbon
   caps on their tails; stock carbon spar caps, stacked and staggered, on a continuous vertical-grain balsa
   web; a 1/64 in balsa D-box over riblets; a carbon trailing-edge strip; heat-shrunk Mylar on the top aft
   of the spar; the bottom open aft of the spar.
@@ -76,7 +76,6 @@ class Settings:
     te_strip: str = "strip 0.3 x 3 mm"  # Carbon trailing edge (A, A', H), laid flat: stiff in the chord's plane
     te_joined: bool = True  # The halves' aft sections glued to each other at the center; if not, strip, film and root ribs' tails end free there (`structure.flexibility`)
     le_strip_area: float = (1 / 16 * 0.0254) ** 2  # A hard balsa strip the D-box wraps, sanded round (judged)
-    rib_tab_height: float = 10e-3  # Of the jig tabs below each rib, cut off after (judged)
     foam: str = "EPS"  # `hw.foam_cores` (H, B', B)
     panels_per_half: int = 5  # Hot-wire panels in each half (H, B', B)
 
@@ -191,7 +190,7 @@ def rib_edge(airfoil, x, chord, settings: Settings, variables: dict, x_spar=X_SP
     air follows that side, and the rib is structure only: its depth under the film falls in proportion to the distance from the
     trailing-edge strip's front, to the least that its end needs: balsa as deep as a cut tail survives (`hw.rib_tail_depth_min`), or
     as the strip is thick, between the two rib caps. A load at the end bends the tail in the same proportion, so its caps carry an
-    even force. Between the two the edge bends evenly over `hw.rib_edge_bend`, where a corner would pull the joint strip off it.
+    even force. Between the two the edge bends evenly over `hw.rib_edge_bend`, where a corner would pull the bottom rib cap off it.
     Over the trailing-edge strip, where no rib is, the depth falls on to the trailing edge's thickness.
     """
     q = _open_rib_tail(airfoil, chord, settings, variables, x_spar, x_aft)
@@ -561,11 +560,11 @@ def _cap_wrinkling_load(EI, sheet):
     return 0.5 / 0.91 * 3 / 2 ** (2 / 3) * (_balsa_edge_stiffness() * min(sheet, hw.rib_cap_width)) ** (2 / 3) * EI ** (1 / 3)
 
 
-def _joint_strip_pull(sec, variables, moment):
+def _bottom_cap_pull(sec, variables, moment):
     """
-    How hard the joint strip of a rib of A pulls off its tail's lower edge where the two turn behind the spar, and what holds it there
+    How hard the bottom cap of a rib of A pulls off its tail's lower edge where the two turn behind the spar, and what holds it there
     [N/m]: the strip carries the tail's `moment` [N m] past the spar cap as a couple with the top rib cap. Its force times its turn, of
-    the airfoil's lower side, of the edge's even bend over b (`rib_edge`), and of its own way out from under the D-box's sheet, over its lap, is spread along it as
+    the airfoil's lower side, of the edge's even bend over b (`rib_edge`), and of its own way out from under the D-box's sheet, over `hw.rib_cap_ramp`, is spread along it as
     along a beam on the balsa's edge (Hetenyi), of decay k: the greatest of those in the bend's front half. It is held by
     the balsa across its grain (judged strength). `analysis.structures.rib_joints` has the same of the strip as it is drawn.
     """
@@ -574,7 +573,7 @@ def _joint_strip_pull(sec, variables, moment):
     t = np.fmin(t_rc, sheet / 3)  # As the CAD has it where it crosses the spar cap (`cad.builtup.Station.over_spar`)
     force = moment / np.fmax(tail["depth_aft"] * c - 2 * sheet + t, 1e-4)
     k = (_balsa_edge_stiffness() * sv.rib_sheet / (4 * hw.carbon_youngs_modulus * hw.rib_cap_width * t**3 / 12)) ** (1 / 3)
-    b, out = hw.rib_edge_bend, (sheet - t - t_rc) / hw.rib_joint_lap
+    b, out = hw.rib_edge_bend, (sheet - t) / hw.rib_cap_ramp
     near = lambda u: np.exp(-k * u) * np.cos(k * u)  # noqa: E731
     pulls = [out * k / 2 * np.exp(-k * u) * (np.cos(k * u) + np.sin(k * u)) + tail["turn"] / (2 * b) * (2 - near(u) - near(b - u)) + tail["curve_aft"] / c / 2 * near(u)
              for u in (0.0, b / 4, b / 2)]
@@ -932,7 +931,7 @@ def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ul
             tail = prof["rib_tail"]
             out["rib_tail_depth"] = _margin(tail["depth"] * c, tail["end"] * c, 1e-5)
             if kind == "A":
-                pull, holds = _joint_strip_pull(sec, variables, aft_moment_ultimate * s)
+                pull, holds = _bottom_cap_pull(sec, variables, aft_moment_ultimate * s)
                 out["rib_joint_bend"] = _margin(holds / hw.joint_margin, pull, 1.0)
         # The covering on top stays taut while its shrink pre-strain exceeds the bending strain at 1 g
         # (for A and A', at the spar: behind it the film's shear leads the strain down to the trailing edge's)
@@ -1101,15 +1100,15 @@ def rib_drag_coefficient(*args, **kwargs):
 # hot-wire pass of 1-2 min). From builders' reports: labels D (stated), S (a search's
 # snippet), I or "judged" (ours).
 TASK_MINUTES = dict(
-    setup=(90, "per wing: print the plan, true the building board, fix the jig rails (judged)"),
+    setup=(90, "per wing: print the plan, true the building board, measure the jig's seats and fix it (judged)"),
     cricut_mat=(10, "per mat: tape sheets on, load, unload, weed, sort the parts (judged)"),
-    rib=(4, "per rib: free it, sand its edges, seat its tabs in the jig, glue to web, D-box and TE (judged)"),
+    rib=(4, "per rib: free it, sand its edges, seat it in the jig, glue to web, D-box and TE (judged)"),
     rib_cap=(2, "per cap: cut a carbon strip to length, sand, glue on the rib's edge (judged; Joyner's practice)"),
     riblet=(2, "per riblet, one for both sheets: free it and its hole, seat it, glue it to the LE strip, the bottom sheet, the cap and the web (judged)"),
-    tab_removal=(1, "per rib: cut the jig tabs off and sand flush (judged)"),
     cap_layer=(8, "per layer of spar cap: cut, sand 220 grit [R&G], glue on with its end staggered (judged)"),
     web_piece=(3, "per web piece (one sheet's width of span): glue to the caps and its neighbour (judged)"),
     dbox_m=(40, "per m of span: wet and form the 1/64 in sheet, glue to LE, riblets and caps, top and bottom (judged)"),
+    dbox_cut=(5, "per sheet of the D-box: cut by hand along its full-size template, in one length of a 36 in sheet (judged)"),
     dbox_step=(5, "per joint in the D-box's sheet where its thickness changes, at a rib: taper the thicker one's inside over some 10 mm, glue (judged)"),
     le_m=(20, "per m: glue the LE strip, sand it round (judged)"),
     te_m=(10, "per m: glue the carbon TE strip to the rib tails (judged)"),
@@ -1167,10 +1166,9 @@ def build(eta, chord, half_span, airfoil, settings: Settings, variables: dict, x
         n_ribs = span / s + 1
         rib_box_height = (prof["z_range_aft"] if kind == "H" else prof["z_range"]) * chord
         rib_length = (1 - x_spar if kind == "H" else 1) * chord
-        # One rib (nose and tail, cut apart at the web) per s of span; the tab under it
-        cut_area = cut_area + _span_integral(rib_length * (rib_box_height + sv.rib_tab_height + 2e-3) / s, eta, half_span)
+        # One rib (nose and tail, cut apart at the web) per s of span
+        cut_area = cut_area + _span_integral(rib_length * (rib_box_height + 2e-3) / s, eta, half_span)
         task("rib", n_ribs)
-        task("tab_removal", n_ribs)
         task("rib_cap", 2 * n_ribs)
         task("te_m", span)
         task("cover_panel", 2 * (2 if sv.bottom_covered else 1))
@@ -1187,6 +1185,8 @@ def build(eta, chord, half_span, airfoil, settings: Settings, variables: dict, x
         cut_area = cut_area + _span_integral(x_spar * chord * (prof["z_range"] * chord + 2e-3), eta, half_span) * n_riblets / span
         task("riblet", n_riblets)
         task("dbox_m", span)
+        dbox_sheets = 2 * 2 * half_span / hw.balsa_sheet_length  # Top and bottom (fractional)
+        task("dbox_cut", dbox_sheets)
         if "skin_share" in variables:
             share = variables["skin_share"] + 0 * eta
             if sv.dbox_sheet_inboard is not None:
@@ -1197,8 +1197,7 @@ def build(eta, chord, half_span, airfoil, settings: Settings, variables: dict, x
                 task("ply_m2", _span_integral(share * sum(prof[arc]["S0"] for arc in faces) * chord, eta, half_span))
         task("le_m", span)
         task("sanding_m2", planform_area)
-        dbox_pieces = 2 * 2 * half_span / hw.cutting_mat[1]  # Top and bottom, 24 in pieces (fractional)
-        parts.update(riblets=n_riblets, dbox_sheets=dbox_pieces, leading_edge=2)
+        parts.update(riblets=n_riblets, dbox_sheets=dbox_sheets, leading_edge=2)
     if kind == "H" or kind in _MOLDED:
         panels = 2 * sv.panels_per_half
         passes = 2 if kind == "H" else 3  # Top and bottom; the molded core also split at the spar for the web
@@ -1230,9 +1229,6 @@ def build(eta, chord, half_span, airfoil, settings: Settings, variables: dict, x
     h_web = prof["depth"] * chord
     cut_area = cut_area + _span_integral(h_web + 2e-3, eta, half_span)  # Each piece's span lies across the grain
     parts.update(cap_layers=2 * 2 * layers_root, web_pieces=web_pieces)
-    if kind in _BUILT_UP:
-        # The D-box's sheets, 24 in long, grain spanwise: a mat for each three of them
-        cut_area = cut_area + parts["dbox_sheets"] * hw.balsa_sheet_width * hw.cutting_mat[1] * nesting
     mats = cut_area / (nesting * mat_area)
     task("cricut_mat", mats)
     breakdown = {name: m / 60 for name, m in minutes.items()}
@@ -1262,14 +1258,12 @@ def cricut_mats_packed(eta, chord, half_span, airfoil, settings: Settings, varia
         y = onp.linspace(0, half_span, max(2, int(round(half_span / s)) + 1))  # As the CAD's ribs and riblets
         for yi, c in zip(y, onp.interp(y / half_span, eta, chord)):
             length = (1 - x_spar if kind == "H" else 1) * c
-            height = at(prof["z_range_aft"] if kind == "H" else prof["z_range"], yi) * c + settings.rib_tab_height
+            height = at(prof["z_range_aft"] if kind == "H" else prof["z_range"], yi) * c
             parts.setdefault(settings.rib_sheet, []).extend([(length, height)] * 2)  # Both halves
         if kind in _BUILT_UP:
             per_bay = max(int(round(float(y[1]) / float(variables["riblet_spacing"]))) - 1, 0)
             for yi, c in zip(y[:-1], onp.interp(y[:-1] / half_span, eta, chord)):
                 parts.setdefault(settings.riblet_sheet, []).extend([(x_spar * c, at(prof["z_range"], yi) * c)] * 2 * per_bay)  # Both halves
-            n_dbox = 2 * 2 * int(onp.ceil(half_span / hw.cutting_mat[1]))
-            parts.setdefault(settings.dbox_sheet, []).extend([(hw.cutting_mat[1] - gap, hw.balsa_sheet_width - gap)] * n_dbox)
     # Web pieces: a sheet's width of span each, their grain up the depth
     y = onp.arange(0, half_span, hw.balsa_sheet_width) + hw.balsa_sheet_width / 2
     for yi, c in zip(y, onp.interp(y / half_span, eta, chord)):

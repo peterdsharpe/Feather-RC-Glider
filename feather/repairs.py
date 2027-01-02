@@ -131,7 +131,7 @@ def table(params, perf) -> list:
         ("Rib's tail", f"A thumb, stiff grass, a sleeve on the trailing edge: at a rib {span(q['rib_down'])} down, {span(q['rib_up'])} up", "a few a season",
          "It flies; that bay twists. Seen by sighting along the trailing edge",
          f"From below, bring the halves in line with the edges beside it. Trim a {s['sheet']:.1f} mm balsa splint to the rib's depth; glue it along one side with thin CA, {s['length'] / 2:.0f} mm past the break each way. Over a broken carbon cap, a new piece, {s['lap']:.0f} mm past it each way",
-         "Check it with the rib's incidence gauge", "10-15 min", "rib"),
+         "Check that it lies in its two seats in the jig", "10-15 min", "rib"),
         ("Film", f"A twig, a thorn, a nail: {one(q['film_point'])} on a sharp point, {one(q['film_stem'])} on a blunt 1 mm stem", "a few a season", "A hole flies. A bay torn open sinks faster and rolls: land",
          "Clear tape on the outside, laid without stretching it", "A tear over 5 cm: cut the bay out, glue new film to its frame, shrink it with the wing in its cradle, and check the twist", "3 min; a new bay 45 min", "film"),
         ("Nose sheet, leading edge", f"A fingertip between riblets, {one(NOSE_PRESS)}; the edge pushed up or down at a rib, {span(q['nose_edge'][::1])}", "1 to 3 a season", "A dent flies. A split softens the wing in twist: no dives. Found by running a finger along it",
@@ -223,5 +223,5 @@ def page(params, perf) -> dict | None:
 
 def keep(params) -> str:
     """What stays at home of the tools and the spares."""
-    return ("Keep at home: the two D-box cradles, the incidence gauges, the joining stand and the tip stands, for any repair of the D-box, the spar or the root; the rails and rests can go, as their files remain. "
+    return ("Keep at home: the two halves' jigs, the joining stand and the tip stands, for any repair of the D-box, the spar, a rib or the root. "
             "And the spares: a set of ribs, two tail panels, the prints, four lengths of trailing edge")

@@ -433,7 +433,7 @@ def _root_ribs(params):
     at = P(t, 0)[0] + 0.35  # The labels, beside the ribs, under the film
     page.leader(P(3.0, top + 3.0 * np.tan(g) + t_rc), [at, P(0, top)[1] + 0.05], "film, glued on bevel and strip")
     page.leader(P(t / 2 + 0.45 * width, top + rise * 0.72 + t_rc / 2), [at, P(0, top)[1] - 0.25], f"top strip, {width:g} x {t_rc:.2f}, flat on the bevel")
-    page.leader(P(t / 2 + 0.45 * width, low + rise * 0.72 - t_rc / 2), [at, P(0, low)[1] - 0.1], "bottom strip, the same, on its joint strip ahead")
+    page.leader(P(t / 2 + 0.45 * width, low + rise * 0.72 - t_rc / 2), [at, P(0, low)[1] - 0.1], "bottom strip, the same, which lies in the jig's seats")
     page.leader(P(-0.25 * t, top + rise), [dr.EDGE, P(0, top)[1] - 0.25], "dashed: as cut, square")
     page.dimension(P(-t, lo[1] + 0.3), P(0, lo[1] + 0.3), -0.12, f"{t:.2f}")
     # The guide
@@ -453,8 +453,8 @@ def _root_ribs(params):
     page.leader(G(0.8 * h * tan, 0.8 * h), G(deep + 3, h - 2), "240 paper on the leaning face")
     _note(page, (dr.EDGE, o2[1] - 0.45), [
         f"Why: cut square, the rib would meet strips and film at one corner only, {rise:.2f} mm under them at the other. With both edges beveled the same way, {rise:.2f} mm over the sheet's {t:.2f}, the surface, its two strips and the film "
-        "lie flat on it, the tabs' feet stand flat on the board, and the incidence gauge fits along the whole thickness.",
-        "How: the top edge with the cut-off marks down, the bottom edge and the tabs' feet with the marks up. Ink the edge first: when the ink has just gone the bevel reaches from corner to corner.",
+        "lie flat on it, and the bottom strip flat in the jig's seats.",
+        "How: the top edge with the face that was up on the mat down, the bottom edge with it up. Ink the edge first: when the ink has just gone the bevel reaches from corner to corner.",
         f"The strips lie in the wing's surface, so that they bend a little edgewise as well: {c['bow']:.1f} mm sideways over their length, {c['radius'] / MM:.1f} m of radius at the tightest, {c['stress'] / 1e6:.0f} MPa at their edges "
         f"(the carbon takes {hw.carbon_compressive_strength / 1e6:.0f}). {c['force'] / hw.g * 1e3:.0f} g at the middle holds them so until the CA has set. The bevel is {t / np.cos(g):.2f} wide, the strip {width:g}.",
         f"The other ribs stand square to the span. There the surface leans by the taper alone, 0.1 mm over a rib's sheet at most, near the nose; the D-box sheets' root edges stay square too, {2 * st.t_skin * np.tan(g):.2f} mm apart on their lower side: glue fills both."], 190)
@@ -470,11 +470,10 @@ def sheet_rib_joint(params, perf, ctx):
     ribs, _sv = builtup._build(params)["extra"]["ribs"], builtup.C.settings_of(params)
     lengths = {p.name: p.length() for p in ctx["parts"] if p.group == "rib_cap"}
     r = ribs[1]
-    st, (_top, strip) = r["station"], r["body"]["joint"]
+    st, (_, strip) = r["station"], r["body"]["joint"]
     t_c, t_s = st.t_rc, st.t_skin
-    x_lap = strip[0][-1, 0] - r["body"]["x_rib_caps"]
     page = dr.Page("Detail: rib joint", dr.TABLOID, "as noted")
-    page.heading("The rib caps past the spar: how a rib's tail is held", f"Carbon strip {hw.rib_cap_width * MM:g} x {t_c:.2f} mm on every rib, on edges cut lower for it. The top cap is one length; the bottom one goes on last, onto a joint strip that is under the spar cap from the start.")
+    page.heading("The rib caps past the spar: how a rib's tail is held", f"Carbon strip {hw.rib_cap_width * MM:g} x {t_c:.2f} mm on every rib, on edges cut lower for it. Each is one length, over or under the spar cap. The bottom one is glued to the tail first; its front end stays free until the spar cap slides in over it.")
     layers = dr.section_layers(params, r["y"])
     colors = {**dr.COLORS, "rib_cap": "#b03030", "spar_cap": "#666666"}
 
@@ -493,7 +492,7 @@ def sheet_rib_joint(params, perf, ctx):
                 page.ax.patches[-1].set_clip_path(window)
         return Q, o[1] + s * lo[1]
 
-    behind = max(builtup.JOINT_RAMP, x_lap) + 5
+    behind = builtup.JOINT_RAMP + 5
     Q, y_low = view(f"Rib {r['index']}, nose and spar", 0.0, st.x_cap_aft + behind, (page.width - 0.6, 2.6), dr.EDGE + 0.3, page.top - 0.65)
     x_seat = st.le_square()[1]
     up, low = (lambda x: Q([x, st.z_upper(0.0, x)])), (lambda x: Q([x, st.z_lower(0.0, x)]))
@@ -503,15 +502,14 @@ def sheet_rib_joint(params, perf, ctx):
     x_f, x_a = st.x_cap_front, st.x_cap_aft
     page.dimension(up(x_f - builtup.JOINT_STEP), up(x_f), 0.3, f"rises {t_c:.2f} over {builtup.JOINT_STEP:g}", text_side=1)
     page.dimension(up(x_a), up(x_a + builtup.JOINT_RAMP), 0.3, f"rises {t_s - t_c:.2f} over {builtup.JOINT_RAMP:g}", text_side=1)
-    page.dimension(low(x_a), low(x_a + x_lap), -0.35, f"lap {x_lap:.1f}, slow epoxy", text_side=1)
-    page.leader(Q(strip[0][np.searchsorted(strip[0][:, 0], x_f - 5)]), low(x_f - 5) + [-0.3, -0.5], "joint strip")
     page.leader(Q([(x_f + x_a) / 2, st.z_lower(t_s - t_c / 2, (x_f + x_a) / 2)]), low((x_f + x_a) / 2) + [-0.4, -0.85], f"pressed {t_c:.2f} into the sheet's inside, top and bottom")
     page.leader(Q([x_a + builtup.JOINT_RAMP + 2.5, st.z_upper(t_c / 2, x_a + builtup.JOINT_RAMP + 2.5)]), up(x_a + builtup.JOINT_RAMP + 2.5) + [0.7, 0.25], "top rib cap")
-    page.leader(Q([x_a + x_lap + 3, st.z_lower(t_c / 2, x_a + x_lap + 3)]), low(x_a + x_lap + 3) + [0.7, -0.35], "bottom rib cap")
+    x_b = x_a + builtup.JOINT_RAMP + 2.5
+    page.leader(Q([x_b, st.z_lower(t_c / 2, x_b)]), low(x_b) + [0.7, -0.35], "bottom rib cap")
     # Every rib's lengths, and what the joint bears
-    header = ["rib", "y", "top cap", "bottom cap", "joint strip", "aft of the sheet", "lap"]
-    rows = [[q["index"], f"{q['y']:.1f}", *(f"{lengths[name]:.1f}" for name in (f"rib_cap_{q['index']:02d}_top", f"rib_cap_{q['index']:02d}_bottom", f"rib_joint_{q['index']:02d}")),
-             f"{q['body']['joint'][1][0][-1, 0] - q['station'].x_cap_aft:.1f}", f"{q['body']['joint'][1][0][-1, 0] - q['body']['x_rib_caps']:.1f}"] for q in ribs]
+    header = ["rib", "y", "top cap", "bottom cap", "of it ahead of the tail"]
+    rows = [[q["index"], f"{q['y']:.1f}", *(f"{lengths[name]:.1f}" for name in (f"rib_cap_{q['index']:02d}_top", f"rib_cap_{q['index']:02d}_bottom")),
+             f"{q['body']['x_rib_caps'] - q['body']['joint'][1][0][0, 0]:.1f}"] for q in ribs]
     y_t = y_low - 0.75
     bottom = dr._table(page, (dr.EDGE, y_t), header, rows, title="Carbon on the ribs, lengths along the strip [mm]")
     if perf and "aft_moment_ultimate" in perf:
@@ -521,9 +519,9 @@ def sheet_rib_joint(params, perf, ctx):
                   title="Moment at the spar, ultimate, and the share of each strength")
         said = [f"The most used is the {most['strength']}, at {most['share']:.2f} of its strength: {most['used']:.0%} of what it may use, as a judged strength is to keep a factor of {most['asked']:g} besides."]
     _note(page, (dr.EDGE, bottom - 0.12), [
-        f"Lap: epoxy on carbon at {builtup.BRACE_BOND_STRENGTH / 1e6:.0f} MPa (judged). Kink: where a strip bends, off the balsa's edge at {hw.balsa_cross_grain_strength / 1e6:.1f} MPa across the grain (judged). Nose: the rib's balsa, {hw.balsa_shear_strength / 1e6:.2f} MPa in shear, {hw.balsa_bending_strength / 1e6:.0f} in bending (Wood Handbook, scaled by density). "
+        f"Kink: where a strip bends, off the balsa's edge at {hw.balsa_cross_grain_strength / 1e6:.1f} MPa across the grain (judged). Nose: the rib's balsa, {hw.balsa_shear_strength / 1e6:.2f} MPa in shear, {hw.balsa_bending_strength / 1e6:.0f} in bending (Wood Handbook, scaled by density). "
         f"Sheet: the strips on the D-box's sheet, whose grain they cross, at {hw.balsa_rolling_shear_strength / 1e6:.2f} MPa (rolling shear, a fifth of that along the grain). Shear: the tail on the web and the spar caps' edges, or by its gussets.",
-        f"The sheet outside stays on the section, or proud of it by the strip's {t_c:.2f} mm at the most, where strip and spar cap cross. Spar caps, web and sheets are not cut. Epoxy fills the wedge at the lap.", *([*said, sequence.trial_rib_note(params, perf)] if perf and "aft_moment_ultimate" in perf else [])], 196)
+        f"The sheet outside stays on the section, or proud of it by the strip's {t_c:.2f} mm at the most, where strip and spar cap cross. Spar caps, web and sheets are not cut.", *([*said, sequence.trial_rib_note(params, perf)] if perf and "aft_moment_ultimate" in perf else [])], 196)
     return [page]
 
 
@@ -552,7 +550,7 @@ def sheet_edge_strips(params, perf, ctx):
     runs, cracks = builtup.te_runs(params), builtup.turns(le) if le is not None else []
     page.heading(f"The trailing-edge strip, in {f'{len(strips)} lengths' if len(strips) > 1 else 'one length'}" + (", and the leading-edge strip" if le is not None else ""),
                  (f"Cut {'each length' if len(strips) > 1 else 'the trailing-edge strip'} straight, to the table. "
-                  + ("Mitre them where they meet, and splice each joint from below once the jig's tabs are off. " if splices else "It runs on through every rib. ")
+                  + ("Mitre them where they meet, and glue a splice under each joint, in the rest's pocket there. " if splices else "It runs on through every rib. ")
                   + ("" if le is None else "Crack the balsa strip half through at each mark. " if cracks else "The balsa strip bends to the leading edge by hand: no cut. ")
                   + "The left half's are the mirror image."))
     # The half's plan: the strips' lengths, numbered
@@ -896,11 +894,10 @@ def sheet_jig_section(params, perf, ctx):
     y = float(jig.rib_stations(params)[1])
     zb = jig.board_z(params)
     built_up = params["wing_construction"] in ("A", "A'")
-    rails = jig._rails(params)
     layers = [lay for lay in dr.section_layers(params, y) if lay[0] not in ("film",)]
     tails = [p for p in ctx["parts"] if p.name == "rib_01_tail"]
     pieces = [("rib", dr.rib_xz(p, p.outline)) for p in tails]
-    cradle = jig._cradle_section(params, y, rails)
+    cradle = jig._cradle_section(params, y)
     x0, x1 = cradle[:, 0].min(), layers and max(np.asarray(p)[:, 0].max() for _, _, p in layers) + 8
     n, s = dr._enlarge((x1 - x0, 40), (page.width - 0.6, 3.6))
     page.scale = dr._scale_text(n, s * dr.IN >= 1)
@@ -911,16 +908,19 @@ def sheet_jig_section(params, perf, ctx):
     page.polygon(Q([[x0, zb - 4], [x1, zb - 4], [x1, zb], [x0, zb]]), fill="#dddddd", lw=dr.THIN, zorder=1)
     page.text(Q([x0 + 2, zb - 2.8]), "board, with the plan on it", size=dr.FONT - 0.5, zorder=9)
     page.polygon(Q(cradle), fill=FILL["printed"] if built_up else "#c8e6c9", lw=dr.THIN * 1.5, zorder=2)
-    for rail in rails:
-        a, b_ = (float(np.interp(y, rail.y, rail.x_extent()[:, k])) for k in (0, 1))
-        page.polygon(Q([[a, zb], [b_, zb], [b_, rail.top(y)], [a, rail.top(y)]]), fill=FILL["printed"], lw=dr.THIN * 1.5, zorder=2)
-    rests = jig._rests(params, rails)
-    for rest in rests:
-        k = int(np.argmin(np.abs(rest.y - y)))
-        page.polygon(Q(rest.sections[k]), fill="#f3dfd0", lw=dr.THIN, zorder=1)  # Beside the rib's pocket, whose floor is cut
-        floor = rest.slots[1 - len(rest.y) + 1].BoundingBox().zmin  # The pockets are its last cuts, one a rib from the root
-        a, b_ = rest.sections[k][:, 0].min(), rest.sections[k][:, 0].max()
-        page.polygon(Q([[a, zb], [b_, zb], [b_, floor], [a, floor]]), fill=FILL["printed"], lw=dr.THIN * 1.5, zorder=2)
+    rest = jig._rest(params)
+    k = int(np.argmin(np.abs(rest.y - y)))
+    page.polygon(Q(rest.sections[k]), fill="#f3dfd0", lw=dr.THIN, zorder=1)  # Beside the rib's pocket, whose floor is cut
+    floor = rest.slots[1].BoundingBox().zmin  # The second pocket
+    a, b_ = rest.sections[k][:, 0].min(), rest.sections[k][:, 0].max()
+    page.polygon(Q([[a, zb], [b_, zb], [b_, floor], [a, floor]]), fill=FILL["printed"], lw=dr.THIN * 1.5, zorder=2)
+    seats, joined = jig.seats(params)[1], float(jig._ledge(params)[2][1])
+    page.polygon(Q([[cradle[:, 0].max() if built_up else seats[0][0], zb], [seats[0][0], zb], [seats[0][0], joined], [cradle[:, 0].max() if built_up else seats[0][0], joined]]), fill=FILL["printed"], lw=dr.THIN * 1.5, zorder=2)
+    for x in seats:  # The floors, and beyond the rib the cheeks
+        low, held = jig._floor(params, 1, *x), jig._cheeks(params, 1, *x)
+        page.polygon(Q([(x[0], zb), (x[1], zb), *low[::-1]]), fill=FILL["printed"], lw=dr.THIN * 1.5, zorder=2)
+        high = low[(low[:, 0] > held[0] - 0.01) & (low[:, 0] < held[1] + 0.01)]
+        page.polygon(Q([*high, *(high + [0.0, held[2]])[::-1]]), fill="#f3dfd0", lw=dr.THIN, zorder=1)
     for _, pts in pieces:
         page.polygon(Q(pts), fill=FILL["balsa"], lw=dr.THIN, zorder=3)
     dr._draw_layers(page, layers, Q)
@@ -929,11 +929,10 @@ def sheet_jig_section(params, perf, ctx):
     spots = [("cradle of the D-box: printed, 3 walls, 15% infill" if built_up else "cradle of the nose: the lower offcut of its foam block", [cradle[:, 0].min() + 0.35 * np.ptp(cradle[:, 0]), zb + 3])]
     if built_up:
         spots.insert(0, ("shelf at the leading edge's height, a notch in it at each riblet: tape the sheets' front edges to it", [cradle[:, 0].min() + 6, cradle[-1, 1]]))
-    for rail, name in zip(rails, ("front rail: a pocket for each rib's front tab", "rear rail: for the rear tabs")):
-        spots.append((name, [float(rail.x_center(y)), zb + 1.5]))
+    for x, name in zip(seats, (f"front seat of each rib, on the {'cradle' if built_up else 'rail'}: a floor under its bottom cap, and a cheek either side", "rear seat, on the trailing-edge strip's rest")):
+        spots.append((name, [sum(x) / 2, zb + 4]))
     spots.append(("spar caps and web", [st.x_spar, float(st.to_half(np.array([st.xs, st.cap_frame(True)[0][1]]))[1])]))
-    if rests and rests[0].y[-1] >= y:
-        spots.append(("trailing-edge strip on its rest, which has a pocket under each rib for the splice or the bottom cap's end", [float(rests[0].x_center(y)), zb + 6]))
+    spots.append(("trailing-edge strip on its rest, which has a pocket under each rib for the splice or the rib's end", [float(rest.x_center(y)), zb + 6]))
     dr._balloons(page, [(Q(p), t) for t, p in spots], page.top - 0.75, dr.EDGE + 0.2, Q([0, zb - 4])[1] - 0.35)
     # The root, from behind: the fence, the leaning rib
     s2 = 2 / dr.IN
@@ -944,13 +943,14 @@ def sheet_jig_section(params, perf, ctx):
     y_f = jig.rib_y_at(params, 0, zb) - t / 2
     h = fence.zmax - zb
     page.polygon(R([[y_f - jig.FENCE_DEPTH, zb], [y_f, zb], [y_f + h * c, zb + h], [y_f - jig.FENCE_DEPTH, zb + h]]), fill=FILL["printed"], lw=dr.THIN * 1.5)
-    top = zb + h - jig.FENCE_OVER
-    page.polygon(R([[y_f, zb], [y_f + t, zb], [y_f + t + (top - zb) * c, top], [y_f + (top - zb) * c, top]]), fill=FILL["balsa"], lw=dr.THIN * 1.5)
-    rh = float(rails[1].top(0.0)) - zb
-    page.polygon(R([[y_f + t + 0.05, zb], [y_f + 16, zb], [y_f + 16, zb + rh], [y_f + t + 0.05 + rh * c, zb + rh]]), fill=FILL["printed"], lw=dr.THIN * 1.5)
+    top, low = zb + h - jig.FENCE_OVER, float(jig._under(params, 0, *jig.seats(params)[0][0])[:, 1].min())
+    page.polygon(R([[y_f + (low - zb) * c, low], [y_f + t + (low - zb) * c, low], [y_f + t + (top - zb) * c, top], [y_f + (top - zb) * c, top]]), fill=FILL["balsa"], lw=dr.THIN * 1.5)
+    rh, out = low - zb + jig._cheeks(params, 0, *jig.seats(params)[0][0])[2], t + jig.FIT / 2
+    page.polygon(R([[y_f, zb], [y_f + out + jig.CHEEK[0], zb], [y_f + out + jig.CHEEK[0] + rh * c, zb + rh], [y_f + out + rh * c, zb + rh], [y_f + out + (low - zb) * c, low], [y_f + (low - zb) * c, low]]), fill=FILL["printed"], lw=dr.THIN * 1.5)
     page.line([R([y_f - jig.FENCE_DEPTH - 3, zb]), R([y_f + 20, zb])], lw=dr.OUTLINE)
     page.text(R([y_f - jig.FENCE_DEPTH, zb + h]) + [0, 0.12], f"At the root, from behind, 2:1: the root rib leans {params['wing_dihedral']:.2f} deg outboard", weight="bold")
     page.text(R([y_f - jig.FENCE_DEPTH + 2, zb + h / 2]), "root fence:\nremove first", size=dr.FONT - 0.5, zorder=9)
-    page.leader(R([y_f + t / 2 + h * 0.7 * c, zb + h * 0.7]), R([y_f + 18, zb + h * 0.75]), "root rib (its tail)")
-    page.text(R([y_f + 18, zb + rh / 2]), "rail: its root pocket is\nopen toward the fence", size=dr.FONT - 0.5)
+    middle = (low + top) / 2 - zb
+    page.leader(R([y_f + t / 2 + middle * c, zb + middle]), R([y_f + 18, zb + h * 0.9]), "root rib (its tail)")
+    page.text(R([y_f + 18, zb + rh / 2]), "its front seat, open\ntoward the fence", size=dr.FONT - 0.5)
     return [page]

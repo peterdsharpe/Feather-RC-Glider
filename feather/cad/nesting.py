@@ -1,14 +1,14 @@
 """
 Cricut cut files of Feather's flat parts: the balsa parts nested on the wood that Cricut's knife blade takes, 11 x 23.5 in
 (`hw.cricut_wood`) on a 12 x 24 in mat: two 4 in sheets and one cut to 3 in side by side (`SHEETS`), the grain along them;
-and full-size pattern sheets of the flat parts cut by hand (Mylar, glass, carbon tissue, templates), and of the balsa that
-is too thin for Cricut's list (the D-box's), to cut by hand if the blade tears it.
+and full-size pattern sheets of the flat parts cut by hand (Mylar, glass, carbon tissue, templates; the D-box's sheets, longer than the mat), and of the balsa that
+is too thin for Cricut's list, to cut by hand if the blade tears it.
 
 - `nest(parts)` groups the FlatParts that the Cricut cuts by (material, thickness), expands their quantities, turns
   each so that its grain runs along its sheet (0 or 180 deg), and places them by bottom-left fill on a raster
   (`CELL`): each part as far toward the sheet's start as it goes, then as far toward its side, with `GAP` between
   parts and `EDGE` to all four of the sheet's edges (exact: the raster is conservative, see `_mask`). `ROOM` is the largest
-  part that fits: what is longer comes in pieces (`builtup`'s web and D-box).
+  part that fits: what is longer comes in pieces (`builtup`'s web).
 - Mirror twins: a part with `mirrored_twin` has a twin in the left half, its mirror image. Balsa has no hand, so the
   twin is the same outline turned over; it is cut as the mirror image all the same, named "<name>_L", so that its
   marks and label come out on its top face, as they do on the right half's ("<name>").
@@ -51,12 +51,13 @@ def _room(size):
 
 ROOM = (float(_room(hw.cricut_wood[1] * MM)), float(_room(max(SHEETS) * MM)))  # [mm] The largest part, along the grain and across
 CRICUT_MATERIALS = ("balsa",)  # Cut on the Cricut; every other flat part is a hand-cut pattern
+BY_HAND = ("dbox",)  # And these groups: long, straight-edged, and too thin for Cricut's list
 TEXT_HEIGHTS = (3.0, 2.5)  # [mm] Of a label, the largest that fits inside its part (judged: 2.5 mm reads at arm's length)
 LABEL_GAP = 1.0  # [mm] From a part to its label beside it, where the label does not fit on it (judged)
 # A part's short code (`code`): its name's words abbreviated, its numbers kept; L the left half's mirror twin
 WORDS = dict(rib="R", riblet="RL", web="W", nose="N", tail="T", dbox="D", top="T", bottom="B", film="F", brace="BR",
              tab="TB", left="L", gusset="G")
-ARROW = (20.0, 3.0)  # [mm] Longest and shortest grain arrow (judged; the shortest fits on a 4 mm jig tab)
+ARROW = (20.0, 3.0)  # [mm] Longest and shortest grain arrow (judged; the shortest fits on the thinnest web)
 ARROW_WIDTH = 1.0  # [mm] Across its head (judged: a Cricut pen's line is about 0.4 mm)
 PATTERN_GAP = 10.0  # [mm] Between parts on a pattern sheet (judged)
 
@@ -304,12 +305,12 @@ def _oriented(part, t):
 
 def nest(parts, materials=CRICUT_MATERIALS) -> list:
     """
-    The FlatParts of `materials` nested on mats of `SHEETS`: a list of `Mat`, by material and thickness, each holding its
+    The FlatParts of `materials`, but for the groups `BY_HAND`, nested on mats of `SHEETS`: a list of `Mat`, by material and thickness, each holding its
     placed copies. Raises ValueError for a part that fits no sheet (`ROOM`).
     """
     groups = {}
     for p in parts:
-        if isinstance(p, FlatPart) and p.material in materials:
+        if isinstance(p, FlatPart) and p.material in materials and p.group not in BY_HAND:
             groups.setdefault((p.material, round(p.thickness, 4)), []).append(p.as_cut())
     mats = []
     for (material, thickness), group in sorted(groups.items()):
@@ -425,7 +426,7 @@ def pattern_sheets(parts) -> list:
     stacked across it `PATTERN_GAP` apart, each turned so its grain or fibres run along the sheet."""
     groups = {}
     for p in parts:
-        if isinstance(p, FlatPart) and not (p.material in CRICUT_MATERIALS and on_cricuts_list(p.thickness)):
+        if isinstance(p, FlatPart) and (p.group in BY_HAND or not (p.material in CRICUT_MATERIALS and on_cricuts_list(p.thickness))):
             groups.setdefault((p.material, round(p.thickness, 4)), []).append(p.as_cut())
     out = []
     for (material, thickness), group in sorted(groups.items()):
@@ -504,7 +505,7 @@ def _fit_box(placed, width, height, avoid=(), clearance=0.5):
         j0, j1 = int((bx - lo[0]) / cell), int(np.ceil((bx + bw - lo[0]) / cell))
         edge[max(i0, 0):max(i1, 0), max(j0, 0):max(j1, 0)] = True
     clear = int(np.ceil(clearance / cell))
-    blocked = ndimage.binary_dilation(edge, structure=np.ones((2 * clear + 1, 2 * clear + 1)))
+    blocked = ndimage.binary_dilation(edge, structure=np.ones((2 * clear + 1, 2 * clear + 1)), border_value=1)
     bh, bw = int(np.ceil(height / cell)), int(np.ceil(width / cell))
     if bh > shape[0] or bw > shape[1]:
         return None

@@ -56,7 +56,7 @@ def test_one_set_of_mass_totals(wing_a):
     flown = [q for q in parts if not package.is_tooling(q)]
     assert bom.total_mass(bom.bom_rows(parts), "flown") == pytest.approx(sum(q.mass() * bom.copies(q) for q in flown) * 1e3)
     assert t["cad_as_cut_g"] == pytest.approx(bom.total_mass(bom.bom_rows(parts), "flown"))
-    assert 0 <= t["cad_as_cut_g"] - (t["cad_flown_g"] - t["sealer_g"]) < 0.02 * t["cad_flown_g"]  # The ribs' jig tabs
+    assert t["cad_as_cut_g"] == pytest.approx(t["cad_flown_g"] - t["sealer_g"], rel=0.003)  # Nothing is cut off later
     text = drawings.mass_report(p, parts)
     total = next(ln for ln in text.splitlines() if ln.startswith("total "))
     assert total.split()[1:] == [f"{t['cad_flown_g']:.3f}", f"{t['model_g']:.3f}"]

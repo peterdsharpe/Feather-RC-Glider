@@ -174,7 +174,6 @@ def part_mesh(params: dict, part, tolerance: float = 0.02, angle: float = 0.22):
         points, faces = _swept(part)
     else:
         if isinstance(part, FlatPart) and part.formed is None:
-            part = assembly.without_tabs(part) if part.group == "rib" else part
             part = dataclasses.replace(part, outline=_simplified(part.outline, tolerance), holes=[_simplified(q, tolerance) for q in part.holes])
         shape, points, faces = assembly.part_shape(part).copy(), [], []  # (A copy: without the finer mesh it may have)
         for solid in shape.Solids() or [shape]:  # One by one: a face that two of them share is in the shape once, and each needs its own to close
@@ -625,7 +624,6 @@ HOURS_LEFT_OUT = dict(
     trial_film=("Trial frame of film: shrink it, and measure the strip’s bow", 20),
     braces=("The brace and its dummy: saw, file and fit", 60),
     te_splice=("A splice under a joint of the trailing-edge strip", 5),
-    rib_joint=("A joint strip under the bottom spar cap, at each rib: cut, press in, glue", 0.75),
     proof_load=("Proof load of the root joint", 15),
     dope=("Sand and dope the D-box", 25),
     box_twist=("Measure each half's D-box in twist, under a weight", 20),
@@ -638,9 +636,9 @@ def hours_left_out(construction: dict, bom: list) -> list:
     if construction["construction"] not in ("A", "A'"):
         return []
     hours = construction["hours"]
-    rib = sum(hours["minutes"][task][0] * n for task, n in (("rib", 1), ("tab_removal", 1), ("rib_cap", 2)))
+    rib = sum(hours["minutes"][task][0] * n for task, n in (("rib", 1), ("rib_cap", 2)))
     ribs = sum(r["quantity"] for r in bom if r["group"] == "rib" and "_tail" in r["parts"]) - hours["counts"]["rib"]
-    counts = dict(**{k: sum(r["quantity"] for r in bom if k in r["parts"]) for k in ("te_splice", "rib_joint")}, rib=max(round(ribs), 0))
+    counts = dict(te_splice=sum(r["quantity"] for r in bom if "te_splice" in r["parts"]), rib=max(round(ribs), 0))
     rows = [(what, int(counts.get(k, 1)), rib if minutes is None else minutes) for k, (what, minutes) in HOURS_LEFT_OUT.items()]
     return [row for row in rows if row[1]]
 

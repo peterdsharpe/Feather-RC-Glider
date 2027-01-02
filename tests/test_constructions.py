@@ -321,7 +321,7 @@ def test_rib_beams(kind):
 
 
 def test_rib_tails_joint_at_the_spar():
-    """The joint of every rib carries the ultimate load with a margin of 1.5 (the rib caps ended at the spar's edge once: 5 to 9 times too weak); the lap,
+    """The joint of every rib carries the ultimate load with a margin of 1.5 (the rib caps ended at the spar's edge once: 5 to 9 times too weak);
     the D-box's glue and the tail's shear by hand."""
     from feather.cad import builtup
 
@@ -330,7 +330,7 @@ def test_rib_tails_joint_at_the_spar():
     ribs = structures.rib_beams(d.make_design(params), perf)
     for case, share in ribs["shares"].items():
         assert onp.all(share["joint"] <= 1 / 1.5), case
-    # The optimizer's requirement on the joint strip's pull at the ribs' bend is nearly that of the strip as it is drawn, a little low
+    # The optimizer's requirement on the bottom cap's pull at the ribs' bend is nearly that of the strip as it is drawn, a little low
     dsn = d.make_design(params)
     bend = (1 - structures.construction_margins(dsn, perf)["margins"]["rib_joint_bend"])
     bend = bend / (2 - bend) / hw.joint_margin
@@ -339,9 +339,7 @@ def test_rib_tails_joint_at_the_spar():
     i, s = 2, params["span"] / 2 / (len(ribs["eta"]) - 1)
     r = builtup._build(params)["extra"]["ribs"][i]
     M, st = ribs["aft_moments"]["dive"][i] * s, r["station"]
-    arm = st.room(0) + st.t_rc  # [mm], between the strips' middles, on the spar caps [mm]
-    lap = r["body"]["joint"][1][0][-1, 0] - st.x_cap_aft
-    assert ribs["joints"]["dive"]["lap"][i] == pytest.approx(M * 1e3 / arm / (10 * 1.0 * lap), rel=0.08)  # (The section is 5% shallower at the caps' aft edge)
+    assert "lap" not in ribs["joints"]["dive"]  # Each cap is one strip
     area = onp.trapezoid(st.z_upper(0.2, x := onp.linspace(0.2, st.xs, 300)) - st.z_lower(0.2, x), x)  # Ahead of the spar [mm^2]
     assert ribs["joints"]["dive"]["sheet"][i] == pytest.approx(M * 1e3 / (2 * area) / 0.252, rel=0.03)
     V = 3 * M / ribs["length"][i]

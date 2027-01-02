@@ -574,7 +574,7 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
                     _fmt(v_top - v_root[2]))
 
     ### Boom length, below the side view
-    x_nose, x_tail = params["x_nose"], params["x_tail"]
+    x_tail = params["x_tail"]
     z_boom = geo.boom_z(params)
     below = max(side([0, 0, z_boom])[1] - side([0, 0, lo[2]])[1] + 0.05, 0.33)  # Its text clear of the neutral point's
     from feather.cad import pod as cad_pod  # The drawn boom's own front end
@@ -609,7 +609,7 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
             f"{hw.propeller_diameter / u.inch:g}x{hw.propeller_pitch / u.inch:g} in prop (rigid),\n"
             f"{T['thrust'] / hw.g * 1e3:.0f} gf static thrust"
         )
-    of = {p.name: p.material for p in parts}
+    of = {q.name: q.material for q in parts}
     printed = f"printed: pod of {of['pod_shell_top']},\nwing mount of {of['wing_mount']}" if {"pod_shell_top", "wing_mount"} <= set(of) else "printed pod\nand wing mount"
     pod = [
         (c + 0.6 * across, prop_text),

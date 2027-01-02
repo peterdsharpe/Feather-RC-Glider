@@ -104,7 +104,7 @@ def short(params: dict, perf: dict) -> dict:
         "load-factor": ("Limit load", f"{structure.N_LIMIT:.1f} g, and {structure.FACTOR_OF_SAFETY:.1f} times that before anything breaks", "The utility category of CS-22, a rule for crewed sailplanes, taken by analogy."),
         "dive-speed": ("Dive speed", f"{q['dive_speed']:.1f} m/s", "A formula of CS-22 from wing loading and least drag, not a speed the airplane was found to reach."),
         "glue": ("Glue and growth", f"{grams('glue'):.1f} g", "What glue, joints, tips and small parts are expected to add to the drawn parts; no margin for the unexpected is added."),
-        "jig": ("Building jig", "A flat board, a printed cradle, rails and incidence gauges", "The closed nose locks in whatever twist it is glued with, so it is closed in the jig."),
+        "jig": ("Building jig", "A flat board, a printed cradle, and two printed seats under each rib", "The closed nose locks in whatever twist it is glued with, so it is closed in the jig."),
     }
 
 

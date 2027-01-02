@@ -15,13 +15,13 @@ GROUPS = {"wing": "Wing", "tail": "Tail", "control": "Control and radio", "propu
 # The mass model's items (`feather.mass`): group, its parts in the CAD (group/name of the bill's rows), the step that builds it in (of `drawings.sequence`), its sheets
 # (their titles), whether the table of what sizes the structure has it, and its decisions (`feather.review.decisions`)
 ITEMS = {
-    "wing_spar_caps": ("wing", r"spar_cap/", r"^Glue the bottom spar cap", (r"Spar schedule", r"Detail: root joint"), True, ("spar", "spar-position")),
+    "wing_spar_caps": ("wing", r"spar_cap/", r"^Slide the bottom spar cap", (r"Spar schedule", r"Detail: root joint"), True, ("spar", "spar-position")),
     "wing_web": ("wing", r"web/", r"^Glue the web pieces", (r"Spar schedule", r"Section at the root"), True, ("spar",)),
     "wing_dbox": ("wing", r"dbox/", r"^Bottom D-box sheets first", (r"Section at the root", r"Wing half plan"), True, ("dbox",)),
     "wing_leading_edge": ("wing", r"le_strip/", r"^Glue the LE strip", (r"Detail: edge strips",), False, ("airfoils",)),
-    "wing_ribs": ("wing", r"rib/", r"^Only then glue the tails", (r"^Ribs, full size",), True, ("ribs", "rib-bays")),
+    "wing_ribs": ("wing", r"rib/", r"^Then glue the tails", (r"^Ribs, full size",), True, ("ribs", "rib-bays")),
     "wing_riblets": ("wing", r"riblet/", r"^Glue in the riblets", (r"Wing half plan",), False, ("rib-bays",)),
-    "wing_rib_caps": ("wing", r"rib_cap/", r"^Glue the top rib caps", (r"Detail: rib joint",), True, ("ribs",)),
+    "wing_rib_caps": ("wing", r"rib_cap/", r"^Cut two rib caps", (r"Detail: rib joint",), True, ("ribs",)),
     "wing_trailing_edge": ("wing", r"te_strip/", r"^Cut the TE strip", (r"Detail: edge strips",), True, ("trailing-edge",)),
     "wing_covering": ("wing", r"film/", r"^Cover the top aft", (r"Wing half plan",), True, ("film", "open-bottom")),
     "vtail": ("tail", r"(vtail_panel|vtail_skin|hinge)/", r"^Cut a .* blank for each panel", (r"V-tail panel",), True, ("vtail-panels", "vtail-shape", "vtail")),
@@ -69,7 +69,7 @@ def _texts(params: dict, page: dict) -> dict:
         "wing_leading_edge": (f"A strip of hard balsa, 1.59 mm square, in the D-box’s front corner, and a carbon {hw.leading_edge_rod} let in along the nose against dents.", "computed", f"The strip’s volume at {hw.balsa_density:.0f} kg/m³, and the rod’s listed {1e3 * rod['mass_per_length']:.2f} g/m", None, 0.15, "Hard balsa is denser than the sheet assumed (judged)", None),
         "wing_ribs": (f"Balsa ribs, {mm(settings['rib_sheet'])} (1/16 in) thick, one every {1e3 * params['rib_spacing']:.0f} mm. Each is a nose ahead of the spar and a tail behind it.", "computed", f"Computed: {sheet}. The model spreads the ribs evenly along the span; the CAD has whole ribs with their notches", AVIATION, *balsa),
         "wing_riblets": (f"Ribs of the D-box alone, balsa {mm(settings['riblet_sheet'])} (1/32 in) thick, one piece each, with a lightening hole where the nose is deep enough; one every {1e3 * params['riblet_spacing']:.0f} mm between the ribs. They keep the top and the bottom sheet from buckling.", "computed", f"Computed: {sheet}", AVIATION, *balsa),
-        "wing_rib_caps": (f"Carbon strips, {1e3 * hw.rib_cap_width:.1f} × {1e3 * params['rib_cap_thickness']:.2f} mm, glued along the top and bottom edges of each rib behind the spar.", "computed", f"The strips’ volume at {hw.carbon_density:.0f} kg/m³", None, 0.50, "The CAD draws more than the model counts: the top caps run on over the noses, and each bottom cap has a joint strip", None),
+        "wing_rib_caps": (f"Carbon strips, {1e3 * hw.rib_cap_width:.1f} × {1e3 * params['rib_cap_thickness']:.2f} mm, glued along the top and bottom edges of each rib behind the spar.", "computed", f"The strips’ volume at {hw.carbon_density:.0f} kg/m³", None, 0.50, "The CAD draws more than the model counts: the caps run on along the noses", None),
         "wing_trailing_edge": ("The wing’s rear edge: pultruded carbon strip 0.3 × 3 mm, lying flat, in three lengths a side.", "computed", f"The strip’s length times its listed {1e3 * strip['mass_per_length']:.1f} g/m", None, *carbon),
         "wing_covering": (f"Heat-shrunk Mylar film, {1e6 * settings['mylar']:.1f} µm, on the top behind the spar only. The bottom is open.", "computed", f"The film’s {1e3 * hw.mylar_films[settings['mylar']]:.1f} g/m² (Model Aviation, “Covering Materials for FF”) and {1e3 * hw.mylar_adhesive_areal_density:.0f} g/m² of adhesive (judged), times the area covered", None, 0.10, "The adhesive is judged, and the margins that wrap round the edges are not counted", None),
         "vtail": (f"Two flat panels, each a fixed part and a ruddervator on a tape hinge: {params['vtail_core'].capitalize()} {mm(params['vtail_sheet_thickness'], 0)} thick with one layer of 25 g/m² glass cloth on each face.", "computed", f"Its {1e4 * area:.0f} cm² times {1e3 * params['vtail_areal_density']:.0f} g/m²: core, two skins with as much resin as cloth, and {1e3 * hw.vtail_fittings_areal_density:.0f} g/m² for hinge tape and glue (judged). That is {10 * params['vtail_areal_density']:.2f} g/dm², against {wing * 10 / wing_area:.2f} for the wing", None, 0.08, f"How much resin stays in a hand layup (the skins are {2 * 1e3 * skin['areal_density'] * area:.1f} g of it)", None),
@@ -188,9 +188,9 @@ def data(params: dict, perf: dict, page: dict, saved: dict | None) -> dict:
     brace, small = (sum(1e-3 * pk["bom"][k]["mass_total_g"] for k in by["glue"]["bom"] if pk["bom"][k]["group"] == g) for g in ("brace", "fastening"))
     middle = (params["x_nose"] + params["wing_chords"][0]) / 2
     tip = geo.wing_leading_edge_x(params, params["wing_chords"][-1], 1.0) + params["wing_chords"][-1]
-    sealer, tabs = 1e-3 * pk["totals"]["sealer_g"], 1e-3 * (pk["totals"]["cad_as_cut_g"] - pk["totals"]["cad_flown_g"] + pk["totals"]["sealer_g"])
+    sealer = 1e-3 * pk["totals"]["sealer_g"]
     at = lambda q: (q["x"], 0, q["z"])  # noqa: E731
-    undrawn = [(sealer, at(by["wing_dbox"]["cad"])), (-tabs, at(by["wing_ribs"]["cad"])), (left["glue in the wing"], wing), (max(hw.wing_joint_mass[params["wing_construction"]] - brace, 0), (params["wing_chords"][0] / 2, 0, 0)),
+    undrawn = [(sealer, at(by["wing_dbox"]["cad"])), (left["glue in the wing"], wing), (max(hw.wing_joint_mass[params["wing_construction"]] - brace, 0), (params["wing_chords"][0] / 2, 0, 0)),
                (max(SMALL_PARTS - small, 0), (middle, 0, geo.boom_z(params))), (hw.wear_tape_masses["tail"], (params["x_tail"], 0, geo.boom_z(params))), (hw.wear_tape_masses["tips"], (tip, 0, by["wing_trailing_edge"]["z"])),
                (pieces["vtail"][2][1] - sum(1e-3 * r["mass_total_g"] for _, r in flown if r["group"] == "hinge"), at(by["vtail"])), (max(by["linkages"]["mass"] - by["linkages"]["cad"]["mass"], 0), at(by["linkages"]["cad"]))]
     drawn = _sum([(q["cad"]["mass"], at(q["cad"])) for q in items if q["cad"]] + undrawn)
