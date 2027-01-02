@@ -258,7 +258,8 @@ def stock_to_buy(params, parts) -> list[dict]:
              if isinstance(p, FlatPart) and cloth(p.material) or isinstance(p, SolidPart) and p.material in cured])]
     for material in dict.fromkeys(m for m, _, _ in skins):
         area = sum(a * n for m, a, n in skins if m == material)
-        out.append((cloth(material), "m^2", f"{area:.2f} m^2 of parts and spares; as much again for bias, edges, spoilage", f"{np.ceil(20 * area) / 10:.1f}"))
+        long = any(p.group == "dbox_ply" for p in flat) and material == "glass"  # Strips at 45 deg leave more of a square cloth over
+        out.append((cloth(material), "m^2", f"{area:.2f} m^2 of parts and spares; {'twice that' if long else 'as much'} again for bias, edges, spoilage", f"{np.ceil((30 if long else 20) * area) / 10:.1f}"))
     core = covers([p for p in flat if p.group == "vtail_panel" and p.material != "balsa"])
     if core:
         area = 2 * sum(p.area() * copies(p) for p in core) * 1e-6  # With the spare pair's

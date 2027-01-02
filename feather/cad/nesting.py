@@ -52,6 +52,7 @@ def _room(size):
 ROOM = (float(_room(hw.cricut_wood[1] * MM)), float(_room(max(SHEETS) * MM)))  # [mm] The largest part, along the grain and across
 CRICUT_MATERIALS = ("balsa",)  # Cut on the Cricut; every other flat part is a hand-cut pattern
 BY_HAND = ("dbox",)  # And these groups: long, straight-edged, and too thin for Cricut's list
+ON_THE_BIAS = ("dbox_ply",)  # Cloth cut along a template that lies straight on its sheet: the arrow shows its threads
 TEXT_HEIGHTS = (3.0, 2.5)  # [mm] Of a label, the largest that fits inside its part (judged: 2.5 mm reads at arm's length)
 LABEL_GAP = 1.0  # [mm] From a part to its label beside it, where the label does not fit on it (judged)
 # A part's short code (`code`): its name's words abbreviated, its numbers kept; L the left half's mirror twin
@@ -423,7 +424,7 @@ def on_cricuts_list(thickness) -> bool:
 
 def pattern_sheets(parts) -> list:
     """The flat parts not cut on the Cricut, or of balsa not on its list, full size: one sheet (a `Mat`) per material and thickness, the parts
-    stacked across it `PATTERN_GAP` apart, each turned so its grain or fibres run along the sheet."""
+    stacked across it `PATTERN_GAP` apart, each turned so its grain or fibres run along the sheet, but for those `ON_THE_BIAS`."""
     groups = {}
     for p in parts:
         if isinstance(p, FlatPart) and (p.group in BY_HAND or not (p.material in CRICUT_MATERIALS and on_cricuts_list(p.thickness))):
@@ -432,7 +433,7 @@ def pattern_sheets(parts) -> list:
     for (material, thickness), group in sorted(groups.items()):
         placed, v = [], PATTERN_GAP
         for name, part, mirrored, t in _copies(group):
-            o = _oriented(part, t)[0]
+            o = t if part.group in ON_THE_BIAS else _oriented(part, t)[0]
             ring = _apply(o, part.outline)
             lo, hi = ring.min(axis=0), ring.max(axis=0)
             s = np.eye(3)
