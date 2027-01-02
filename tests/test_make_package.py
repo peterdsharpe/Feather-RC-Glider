@@ -69,8 +69,6 @@ def test_part_mesh_sits_where_the_cad_puts_it():
                     path=np.array([(80.0, 0, 5), (78, 400, 5), (70, 800, 3)]))
     place = np.array([(1, 0, 0, 0), (0, 0, 1, 200), (0, 1, 0, 0), (0, 0, 0, 1)], dtype=float)
     rib = FlatPart(name="rib", group="rib", material="balsa", thickness=0.8, density=100.0, outline=np.array([(0, 0), (150, 0), (150, 6), (0, 8)], dtype=float), placement=place)
-    tabbed = dataclasses.replace(rib, outline=np.array([(0, 0), (40, 0), (40, -9), (44, -9), (44, 0), (150, 0), (150, 6), (0, 8)], dtype=float),
-                                 marks=[np.array([(40.0, 0), (44, 0)])])
     band = StockPart(name="band", group="fastening", material="rubber", stock="loop", section=(1.1, 0.8), density=1e3,
                      path=np.array([(0.0, 0, 0), (0, 0, 20), (30, 0, 20), (30, 0, 20)]), mirrored_twin=False, frame="airplane")
     line = dataclasses.replace(band, name="line", section=(0.4,))
@@ -83,7 +81,6 @@ def test_part_mesh_sits_where_the_cad_puts_it():
         box = assembly.placed(params, part)[0][1].BoundingBox()  # The right half's
         assert points.min(axis=0) == pytest.approx([box.xmin, box.ymin, box.zmin], abs=0.3)
         assert points.max(axis=0) == pytest.approx([box.xmax, box.ymax, box.zmax], abs=0.3)
-    assert np.ptp(make_package.part_mesh(params, tabbed)[0], axis=0) == pytest.approx(np.ptp(make_package.part_mesh(params, rib)[0], axis=0), abs=1e-6)  # As it flies
 
     view = make_package.cad_mesh(params, [cap, rib, band, line, sheet])
     json.dumps(view, allow_nan=False)

@@ -454,7 +454,7 @@ def _root_ribs(params):
     _note(page, (dr.EDGE, o2[1] - 0.45), [
         f"Why: cut square, the rib would meet strips and film at one corner only, {rise:.2f} mm under them at the other. With both edges beveled the same way, {rise:.2f} mm over the sheet's {t:.2f}, the surface, its two strips and the film "
         "lie flat on it, and the bottom strip flat in the jig's seats.",
-        "How: the top edge with the grain arrow down, the bottom edge with the arrow up. Ink the edge first: when the ink has just gone the bevel reaches from corner to corner.",
+        "How: the top edge with the face that was up on the mat down, the bottom edge with it up. Ink the edge first: when the ink has just gone the bevel reaches from corner to corner.",
         f"The strips lie in the wing's surface, so that they bend a little edgewise as well: {c['bow']:.1f} mm sideways over their length, {c['radius'] / MM:.1f} m of radius at the tightest, {c['stress'] / 1e6:.0f} MPa at their edges "
         f"(the carbon takes {hw.carbon_compressive_strength / 1e6:.0f}). {c['force'] / hw.g * 1e3:.0f} g at the middle holds them so until the CA has set. The bevel is {t / np.cos(g):.2f} wide, the strip {width:g}.",
         f"The other ribs stand square to the span. There the surface leans by the taper alone, 0.1 mm over a rib's sheet at most, near the nose; the D-box sheets' root edges stay square too, {2 * st.t_skin * np.tan(g):.2f} mm apart on their lower side: glue fills both."], 190)

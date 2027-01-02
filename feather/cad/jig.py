@@ -70,7 +70,8 @@ SEAT = 10.0  # [mm] Of a seat, along the chord (judged); less under a short tail
 SEAT_SHARE = 0.2
 SEAT_OFF = 2.0  # [mm] From a seat to the joints at either end of the rib's tail (judged: clear of their glue)
 CHEEK = (3.0, 3.0)  # [mm] Thick, and high over a seat's floor (judged), but under the rib's top edge by `CHEEK_UNDER`
-CHEEK_SHARE = 0.4  # Of a seat's length (judged)
+CHEEK_SHARE = 0.4  # Of a seat's length (judged), or as much as the gussets leave, `CHEEK_MIN` [mm] at least
+CHEEK_MIN = 2.0
 CHEEK_UNDER = 0.5  # [mm] (judged: clear of the top cap's glue)
 LEDGE = 1.0  # [mm] The ledge behind the cradle, under the lowest of a seat's floor (judged)
 REST_WIDTH = 8.0  # [mm] Of a rest, chordwise (judged)
@@ -171,14 +172,19 @@ def rib_under(params, i) -> np.ndarray:
 
 
 def seats(params) -> list:
-    """For each rib, root to tip, the chordwise extents [mm] ((x0, x1), (x0, x1)) of its front and its rear seat."""
-    out = []
-    for r in _builtup()._build(params)["extra"]["ribs"]:
+    """For each rib, root to tip, the chordwise extents [mm] ((x0, x1), (x0, x1)) of its front and its rear seat, each long enough to have `CHEEK_MIN` of cheeks beyond the gussets there."""
+    b, out = _builtup(), []
+    gussets = {p.name[7:9] for p in b.parts(params) if p.name.startswith("gusset_")}
+    ribs = b._build(params)["extra"]["ribs"]
+    for r in ribs:
         st = r["station"]
-        x0 = max(float(st.to_half(np.array([st.x_cap_aft, 0.0]))[0]), float(r["pieces"]["tail"][:, 0].min())) + SEAT_OFF
-        x1 = float(st.to_half(np.array([st.x_te, 0.0]))[0]) - SEAT_OFF
+        cap, x0 = float(st.to_half(np.array([st.x_cap_aft, 0.0]))[0]), float(r["pieces"]["tail"][:, 0].min())
+        end = float(st.to_half(np.array([st.x_te, 0.0]))[0])
+        x0, x1 = max(cap, x0) + SEAT_OFF, end - SEAT_OFF
         long = min(SEAT, SEAT_SHARE * (x1 - x0))
-        out.append(((x0, x0 + long), (x1 - long, x1)))
+        front = max(x0 + long, cap + b.TAIL_GUSSET + CHEEK_MIN) if f"{r['index']:02d}" in gussets else x0 + long
+        rear = min(x1 - long, end - b.CORNER - CHEEK_MIN) if r is ribs[-1] else x1 - long
+        out.append(((x0, front), (rear, x1)))
     return out
 
 
@@ -421,30 +427,38 @@ def _root_cutter(params) -> cq.Solid:
 
 
 def _under(params, i, x0, x1) -> np.ndarray:
-    """`rib_under` from x0 to x1 [mm], its ends between its points."""
+    """`rib_under` from x0 to x1 [mm]."""
     line = rib_under(params, i)
     x = np.r_[x0, line[(line[:, 0] > x0 + 0.05) & (line[:, 0] < x1 - 0.05), 0], x1]
     return np.column_stack([x, np.interp(x, *line.T)])
 
 
 def _cheeks(params, i, x0, x1) -> tuple:
-    """Of rib i's seat from x0 to x1 [mm]: where along the chord its cheeks stand, and how high over its floor."""
-    st = _builtup()._build(params)["extra"]["ribs"][i]["station"]
+    """Of rib i's seat from x0 to x1 [mm]: where along the chord its cheeks stand, at its end toward the other seat, and how high over its floor."""
+    b, r = _builtup(), _builtup()._build(params)["extra"]["ribs"][i]
+    st, long = r["station"], max(CHEEK_SHARE * (x1 - x0), CHEEK_MIN)
     if x0 < (seats(params)[i][0][0] + seats(params)[i][1][0]) / 2:  # The front one
-        behind = float(st.to_half(np.array([st.x_cap_aft + _builtup().TAIL_GUSSET, 0.0]))[0])
-        a, b = min(max(x1 - CHEEK_SHARE * (x1 - x0), behind), x1 - 1.5), x1
+        a, c = min(max(x1 - long, float(st.to_half(np.array([st.x_cap_aft + b.TAIL_GUSSET, 0.0]))[0])), x1 - CHEEK_MIN), x1
     else:
-        ahead = float(st.to_half(np.array([st.x_te - _builtup().CORNER, 0.0]))[0])
-        a, b = x0, max(min(x0 + CHEEK_SHARE * (x1 - x0), ahead), x0 + 1.5)
-    x = _builtup()._unturn(_under(params, i, a, b), st.t, st.x_spar, st.xs)[:, 0]
-    return a, b, max(min(CHEEK[1], float(np.min(st.z_upper(0.0, x) - st.z_lower(0.0, x))) - CHEEK_UNDER), 0.2)
+        a, c = x0, max(min(x0 + long, float(st.to_half(np.array([st.x_te - b.CORNER, 0.0]))[0])), x0 + CHEEK_MIN)
+    x = b._unturn(_under(params, i, a, c), st.t, st.x_spar, st.xs)[:, 0]
+    return a, c, max(min(CHEEK[1], float(np.min(st.z_upper(0.0, x) - st.z_lower(0.0, x))) - CHEEK_UNDER), 0.2)
+
+
+def _floor(params, i, x0, x1) -> np.ndarray:
+    """(x, z) [mm] of the floor of rib i's seat from x0 to x1, in straight steps of some 2 mm that the cheeks' ends are among."""
+    a, c, _ = _cheeks(params, i, x0, x1)
+    x = np.concatenate([np.linspace(p, q, 2 + int((q - p) / 2.5)) for p, q in ((x0, a), (a, c), (c, x1)) if q > p + 0.05])
+    x = x[np.r_[True, np.diff(x) > 0.05]]
+    return np.column_stack([x, np.interp(x, *rib_under(params, i).T)])
 
 
 def _seat_room(params, i, x0, x1) -> cq.Solid:
     """A cutter for what stands in rib i's seat from x0 to x1 [mm]: the rib, its bottom cap's outer face below, `FIT` across it."""
     y0, lean = rib_plane(params, i)
-    line = _under(params, i, x0 - 1, x1 + 1)
-    return _leaning([*line, (x1 + 1, line[:, 1].max() + 50), (x0 - 1, line[:, 1].max() + 50)], y0, lean, rib_sheet(params) + FIT)
+    line = _floor(params, i, x0, x1)
+    line = np.vstack([2 * line[0] - line[1], line[1:-1], 2 * line[-1] - line[-2]])  # Straight on past its ends
+    return _leaning([*line, (line[-1, 0], line[:, 1].max() + 50), (line[0, 0], line[:, 1].max() + 50)], y0, lean, rib_sheet(params) + FIT)
 
 
 def _seat(params, i, x0, x1) -> cq.Solid:
@@ -452,7 +466,8 @@ def _seat(params, i, x0, x1) -> cq.Solid:
     zb, (y0, cant) = board_z(params), rib_plane(params, i)
     a, b, high = _cheeks(params, i, x0, x1)
     wide = rib_sheet(params) + FIT + 2 * CHEEK[0]
-    line, held = _under(params, i, x0, x1), _under(params, i, a, b)
+    line = _floor(params, i, x0, x1)
+    held = line[(line[:, 0] > a - 0.01) & (line[:, 0] < b + 0.01)]
     out = _leaning([(x0, zb), (x1, zb), *line[::-1]], y0, cant, wide)
     out = out.fuse(_leaning([(a, zb), (b, zb), *(held + [0.0, high])[::-1]], y0, cant, wide)).cut(_seat_room(params, i, x0, x1))
     return out.cut(_root_cutter(params)) if i == 0 else out
@@ -464,33 +479,20 @@ def _ledge(params) -> tuple:
     return rib_stations(params), ends[:, 0], ends[:, 1]
 
 
-def _lipped(x_center, z_bottom, z_top, half_width, lip_front, lip_back, lip):
-    """A rest's cross-section (x, z): flat top at z_top between lips of height `lip` at x_center + lip_front and
-    x_center + lip_back (None for none)."""
-    x0, x1 = x_center - half_width, x_center + half_width
-    pts = [(x0, z_bottom), (x1, z_bottom)]
-    if lip_back is not None:
-        pts += [(x1, z_top + lip), (x_center + lip_back, z_top + lip), (x_center + lip_back, z_top)]
-    else:
-        pts += [(x1, z_top)]
-    if lip_front is not None:
-        pts += [(x_center + lip_front, z_top), (x_center + lip_front, z_top + lip), (x0, z_top + lip)]
-    else:
-        pts += [(x0, z_top)]
-    return np.array(pts)
-
-
 def _rest(params) -> Strip:
     """The rest of the trailing-edge strip, with the ribs' rear seats."""
     zb, t = board_z(params), rib_sheet(params)
     ys = rib_stations(params)
     te = hw.cap_stocks[settings(params).te_strip]
     tw, th = te["width"] * MM, te["height"] * MM
-    secs = []
-    for y in ys:  # Laid flat, its aft edge at the trailing edge
+    secs, middles = [], []
+    for y in ys:  # Its top is the strip's lower face, its lip behind the strip, at the trailing edge
         st = _builtup().station(params, float(y))
-        xc, zc = (float(q) for q in st.to_half(st.te_strip()[0][None])[0])
-        secs.append(_lipped(xc, zb, zc - th / 2, REST_WIDTH / 2, None, tw / 2 + 0.1, min(LIP, th + 0.5)))
+        m, e, n = st.te_strip()
+        line = st.to_half(np.array([m - n * th / 2 + e * u for u in (-REST_WIDTH / 2, 0.0, tw / 2 + 0.1, REST_WIDTH / 2)]))
+        middles.append(float(line[1, 1]))
+        up = [0.0, min(LIP, th + 0.5)]
+        secs.append(np.array([(line[0, 0], zb), (line[3, 0], zb), line[3] + up, line[2] + up, line[2], line[0]]))
     y = np.r_[min(0.0, rib_y_at(params, 0, zb)) - 2 * t, ys]
     rest = Strip("jig_rest_te", y, [secs[0], *secs], [])
     # Under each rib a pocket, for the splice there and for the rib's end, as deep as that is
@@ -501,11 +503,12 @@ def _rest(params) -> Strip:
         st = _builtup().station(params, float(ys[i]))
         x = np.linspace(float(np.interp(ys[i], rest.y, rest.x_extent()[:, 0])), float(st.to_half(np.array([[st.x_te, 0.0]]))[0, 0]), 9)
         under = float(lower_edge(params, ys[i], x).min()) - CLEAR  # The rib's end ahead of the strip, which an open bottom's ribs have deeper
-        floor = [(y, min(under, float(np.interp(y, rest.y, [np.sort(q[:, 1])[2] for q in rest.sections])) - th - SPLICE_ROOM)) for y in (ys[i] - half, ys[i], ys[i] + half)]
+        floor = [(y, min(under, float(np.interp(y, ys, middles)) - th - SPLICE_ROOM)) for y in (ys[i] - half, ys[i], ys[i] + half)]
         if i == 0:  # It leans
             floor[0] = (rest.y[0] - 1, floor[0][1])
         rest.slots.append(_prism([(lo, y, z) for y, z in floor] + [(lo, floor[-1][0], top), (lo, floor[0][0], top)], (hi - lo, 0, 0)))
-    rest.slots.append(_root_cutter(params))
+    corner = _builtup().CORNER + CLEAR  # And room for the gusset in the tip's corner, ahead of the strip
+    rest.slots += [cq.Solid.makeBox(x[-1] + 0.5 - lo, corner + 1, 1000, cq.Vector(lo, ys[-1] - corner, under)), _root_cutter(params)]
     rest.seats = tuple(_seat(params, i, *rear) for i, (_, rear) in enumerate(seats(params)))
     return rest
 
@@ -696,7 +699,8 @@ def _stand(params, i, y0, y1) -> cq.Solid:
     out = wall([(near[0][0], under[:, 1].min() - 2 * CLEAR), (near[1][1], under[:, 1].min() - 2 * CLEAR)])
     for x0, x1 in near:
         a, b, high = _cheeks(params, i, x0, x1)
-        seat = wall(_under(params, i, x0, x1)).fuse(wall(_under(params, i, a, b) + [0.0, high]))
+        line = _floor(params, i, x0, x1)
+        seat = wall(line).fuse(wall(line[(line[:, 0] > a - 0.01) & (line[:, 0] < b + 0.01)] + [0.0, high]))
         out = out.fuse(seat.cut(transformed(_seat_room(params, i, x0, x1), _rx(g))))
     return out
 

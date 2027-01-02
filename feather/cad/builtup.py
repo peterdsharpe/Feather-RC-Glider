@@ -1620,7 +1620,7 @@ def _sheet_rows(params, ys, side, kind, tongue=None):
 def _sheet_stations(params, y0, y1, step=25.0, tongue=None):
     """Stations for a sheet from y0 to y1 [mm]: the planform's breaks and ribs within, the ends of its `tongue`, and at most `step` apart."""
     hs = _half_span(params)
-    ys = np.r_[y0, y1, geo.wing_breaks(params) * hs, rib_stations(params), () if tongue is None else (tongue[0] - 0.05, *tongue[:2])]
+    ys = np.r_[y0, y1, geo.wing_breaks(params) * hs, rib_stations(params), () if tongue is None else (tongue[0] - 0.2, *tongue[:2])]  # (Its step is a little aslant)
     ys = np.unique(np.round(ys[(ys >= y0) & (ys <= y1)], 6))
     out = [ys[0]]
     for b in ys[1:]:

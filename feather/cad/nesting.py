@@ -505,7 +505,7 @@ def _fit_box(placed, width, height, avoid=(), clearance=0.5):
         j0, j1 = int((bx - lo[0]) / cell), int(np.ceil((bx + bw - lo[0]) / cell))
         edge[max(i0, 0):max(i1, 0), max(j0, 0):max(j1, 0)] = True
     clear = int(np.ceil(clearance / cell))
-    blocked = ndimage.binary_dilation(edge, structure=np.ones((2 * clear + 1, 2 * clear + 1)))
+    blocked = ndimage.binary_dilation(edge, structure=np.ones((2 * clear + 1, 2 * clear + 1)), border_value=1)
     bh, bw = int(np.ceil(height / cell)), int(np.ceil(width / cell))
     if bh > shape[0] or bw > shape[1]:
         return None

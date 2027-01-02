@@ -295,9 +295,9 @@ def _bevel(params, sheets) -> list:
     lean, t = params["wing_dihedral"], jig.rib_sheet(params)
     rib = nesting.code("rib_00_tail")
     return [f"Bevel the two root ribs ({rib} and {rib}L; the spares too): the wing's surface leans {lean:.1f} deg against them. Glue 240 paper on the leaning face of jig_bevel_guide ({_sheet(sheets, 'Detail: root ribs')}).",
-            "Ink the rib's long edges with a felt pen. Lay it on a scrap of its own sheet on a flat table, the face with the grain arrow DOWN.",
+            "Ink the rib's long edges with a felt pen. Lay it on a scrap of its own sheet on a flat table, the face that was up on the mat DOWN.",
             f"Rub the guide along the TOP edge, its foot flat on the table. Pass: the last ink has just gone: {t * np.tan(np.radians(lean)):.2f} mm off the lower corner, nothing off the upper.",
-            "Turn it over, the arrow UP. Do the BOTTOM edge the same way. Pass: as before; the two bevels are parallel."]
+            "Turn it over, that face UP. Do the BOTTOM edge the same way. Pass: as before; the two bevels are parallel."]
 
 
 def _le_strip(params, strips) -> list:

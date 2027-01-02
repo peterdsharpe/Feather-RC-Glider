@@ -865,10 +865,10 @@ def test_what_hands_and_grass_meet_is_closed(name, bays, span):
     assert y1 - y0 > 8 and "root_fillet" not in parts
     for y in np.linspace(y0 + 0.2, y1 - 2, 5):
         st = b.station(p, y)
-        for x in (aft(y) - 0.3, (aft(y) + st.x_spar) / 2):
+        for x in (aft(y) - 0.3, (aft(y) + st.x_spar) / 2):  # (The drawn sheet's edge is chamfered: 0.1 thick at the first)
             xc = st.xs + x - st.x_spar
             z = float(st.to_half(np.array([[xc, st.z_upper(0.0, xc)]]))[0, 1])
-            assert shapes["dbox_top_0"].isInside(cq.Vector(x, y, z - 0.15), 1e-4) and not shapes["dbox_top_0"].isInside(cq.Vector(x, y, z + 0.1), 1e-4), (x, y)
+            assert shapes["dbox_top_0"].isInside(cq.Vector(x, y, z - 0.05), 1e-4) and not shapes["dbox_top_0"].isInside(cq.Vector(x, y, z + 0.1), 1e-4), (x, y)
     for n in ("rib_00_tail", "rib_cap_00_top", "root_gusset"):
         assert assembly.part_shape(parts[n]).intersect(shapes["dbox_top_0"]).Volume() < 0.1, n
     heads = sum(np.pi * (s["head"][0] / 2) ** 2 for s in wing_mount.screws.values()) / 2 * parts["dbox_top_0"].thickness

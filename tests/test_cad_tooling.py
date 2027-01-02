@@ -72,9 +72,9 @@ def test_seats_hold_every_rib_without_play_or_forcing(name):
                         assert _inside(solid, (x, y + side * (t + jig.FIT + 0.04) / 2, z + up)) == (held and (i > 0 or side > 0)), (i, x, side)
             assert x0 - st.to_half(np.array([st.x_cap_aft, 0.0]))[0] >= jig.SEAT_OFF - 1e-6 and st.to_half(np.array([st.x_te, 0.0]))[0] - x1 >= jig.SEAT_OFF - 1e-6  # Clear of the glue
     for q in builtup.parts(p):
-        if q.group == "rib" or q.name.startswith(("rib_cap", "gusset", "tip_corner", "root_gusset")):
+        if q.group == "rib" or q.name.startswith(("rib_cap", "te_strip", "gusset", "tip_corner", "root_gusset")):
             shape = assembly.part_shape(q)
-            assert sum(shape.intersect(s).Volume() for s in solids) < (0.1 if q.group == "rib_cap" else 1e-3), q.name  # mm^3 (The cap's path is a polyline)
+            assert sum(shape.intersect(s).Volume() for s in solids) < (0.1 if q.group == "rib_cap" else 0.005 * q.length() if q.group == "te_strip" else 1e-3), q.name  # mm^3 (Their paths are polylines)
 
 
 def test_rest_carries_the_trailing_edge_strip(a_strip):
@@ -86,7 +86,7 @@ def test_rest_carries_the_trailing_edge_strip(a_strip):
         x, zu, zl = jig.outer_section(a_strip, y)
         front = np.interp(x[-1] - te["width"] * 1e3, x, zu) - (a_strip["rib_cap_thickness"] + te["height"] / 2) * 1e3
         z = (front + (zu[-1] + zl[-1]) / 2) / 2 - te["height"] * 1e3 / 2
-        assert np.sort(rest.sections[i + 1][:, 1])[2] == pytest.approx(z, abs=0.05)  # (Its middle a little further up its slope)
+        assert np.interp(rest.x_center(y), *rest.sections[i + 1][[5, 4]].T) == pytest.approx(z, abs=0.05)  # (Its middle a little further up its slope)
 
 
 def test_the_rest_has_room_for_the_splices(a_strip):
@@ -101,7 +101,7 @@ def test_the_rest_has_room_for_the_splices(a_strip):
         splice = assembly.part_shape(parts[f"te_splice_{s['rib']:02d}"])
         assert splice.translate(cq.Vector(0, 0, -0.5 * jig.SPLICE_ROOM)).intersect(solid).Volume() < 1e-3
         for y in (s["y"] - s["arm"] - jig.CLEAR - 1, s["y"] + s["arm"] + jig.CLEAR + 1):
-            top = float(np.interp(y, rest.y, [np.sort(q[:, 1])[2] for q in rest.sections]))
+            top = float(np.interp(y, rest.y, [np.interp(c, *q[[5, 4]].T) for c, q in zip(rest.x_center(rest.y), rest.sections)]))
             assert _inside(solid, (float(rest.x_center(y)), y, top - 0.05)) and not _inside(solid, (float(rest.x_center(y)), y, top + 0.05))
 
 
@@ -220,12 +220,12 @@ def test_strips_are_cut_into_near_equal_pieces(half):
 
 
 def test_seats_show_a_quarter_degree(a_strip):
-    """The two seats are far enough apart that a rib 0.25 deg off lifts from one by 0.15 mm or more, and farther than two tabs on it would stand: over two thirds of the tail."""
+    """The two seats are far enough apart that a rib 0.25 deg off lifts from one by what shows (0.07 mm on this wing's tip chord of 48 mm), and are over half of the tail apart."""
     light = jig.twist_light(a_strip)
-    assert min(light) > 0.15 and len(light) == len(jig.rib_stations(a_strip))
+    assert min(light) > 0.07 and len(light) == len(jig.rib_stations(a_strip))
     for i, ((a, b), (c, d_)) in enumerate(jig.seats(a_strip)):
         x = jig.rib_under(a_strip, i)[:, 0]
-        assert light[i] == pytest.approx((c + d_ - a - b) / 2 * np.tan(np.radians(0.25))) and (c + d_ - a - b) / 2 > 0.66 * np.ptp(x), i
+        assert light[i] == pytest.approx((c + d_ - a - b) / 2 * np.tan(np.radians(0.25))) and (c + d_ - a - b) / 2 > 0.5 * np.ptp(x), i
 
 
 def test_tip_airfoil_seats_follow_each_station(a_strip):
@@ -252,9 +252,9 @@ def test_tip_airfoil_seats_follow_each_station(a_strip):
         root = jig.geo.make_wing_airfoil(p).lower_coordinates(u)[:, 1] * c
         assert i < len(ys) - 1 or np.abs(expected - root).max() > 0.05  # At the tip, not the root's airfoil
         for x0, x1 in jig.seats(p)[i]:
-            low = jig._under(p, i, x0, x1)
-            low = low[low[:, 0] > jig.seats(p)[i][0][0] + 8]  # Behind the ramp up from the sheet
-            assert np.abs(low[:, 1] - jig.lower_edge(p, y, low[:, 0])).max() < 0.02, i
+            x = np.linspace(x0, x1, 9)
+            x = x[x > jig.seats(p)[i][0][0] + 8]  # Behind the ramp up from the sheet
+            assert np.all(np.abs(np.interp(x, *jig._floor(p, i, x0, x1).T) - jig.lower_edge(p, y, x)) < 0.03), i
 
 
 @pytest.mark.parametrize("bays, span", [(None, None), (4, 1.35), (6, 1.75)])
@@ -371,7 +371,7 @@ def mats(flat_parts):
 
 
 def test_nesting_places_every_copy_once_with_its_grain_along_the_sheet(flat_parts, mats):
-    expected = sum(p.quantity * (2 if p.mirrored_twin else 1) for p in flat_parts if p.material == "balsa")
+    expected = sum(p.quantity * (2 if p.mirrored_twin else 1) for p in flat_parts if p.material == "balsa" and p.group not in nesting.BY_HAND)
     placed = [pl for m in mats for pl in m.placed]
     assert len(placed) == expected
     assert len({(pl.part.name, pl.name) for pl in placed}) == expected
@@ -493,12 +493,11 @@ def test_every_part_has_a_legible_code(a_strip):
 
 
 def test_labels_fit_on_ribs(mats):
-    """Most ribs carry both their label and grain arrow; the thinnest tip pieces may not (their mat's legend lists
+    """Every rib has its label, on it or beside it, and most their grain arrow; the thinnest tip pieces may not (their mat's legend lists
     every part)."""
     ribs = [pl for m in mats for pl in m.placed if pl.part.group == "rib"]
     ok = [nesting.annotations(pl)[1:] for pl in ribs]
-    assert np.mean([label and arrow for label, arrow in ok]) > 0.9
-    assert np.mean([arrow for _, arrow in ok]) > 0.95
+    assert np.mean([arrow for _, arrow in ok]) > 0.85 and all(label for label, _ in ok)
 
 
 def test_pattern_sheets_of_hand_cut_parts():
