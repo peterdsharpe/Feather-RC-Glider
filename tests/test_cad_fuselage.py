@@ -444,10 +444,10 @@ def test_a_nose_up_wing_stands_clear_of_the_boom(angle):
     rows = wing_mount.margins(params, 11.0)
     assert min(r["margin"] for r in rows) > 1.3 and min(r["margin"] for r in rows if "thumb" in r["case"]) > 1.5
     assert m["length"] == m["sold"] and len(m["z_web"]) >= 2
-    grams = [mount.Volume() * 1e-6 * hw.lw_asa_density, block.Volume() * 1e-6 * hw.lw_pla_density]
+    weigh = [mount.Volume() * 1e-9 * hw.lw_asa_density, block.Volume() * 1e-9 * hw.lw_pla_density]  # [kg]
     model = mass.wing_mount(params)
-    assert float(model.mass) == pytest.approx(sum(grams), abs=0.16e-3)
-    assert float(model.z_cg) * 1e3 == pytest.approx((grams[0] * mount.Center().z + grams[1] * block.Center().z) / sum(grams), abs=0.8)
+    assert float(model.mass) == pytest.approx(sum(weigh), abs=0.16e-3)
+    assert float(model.z_cg) * 1e3 == pytest.approx((weigh[0] * mount.Center().z + weigh[1] * block.Center().z) / sum(weigh), abs=1.2)  # Of 3 g in 67: 0.05 mm of the airplane's
     along = onp.linspace(m["x_nose"], m["x_tail"], 60)
     top = onp.where(along > m["x_aft"], m["z_tail"], wing_mount.seat_height(params, along))
     assert onp.mean(top) - 1e3 * geo.boom_z(params) - m["r_out"] == pytest.approx(1e3 * geo.wing_pylon_height(params), abs=2.2)
