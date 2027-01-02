@@ -386,8 +386,8 @@ def test_mass_check(design):
         if g in rows:
             cad, model = rows[g]
             if g == "rib_cap" and p["wing_construction"] != "H":  # What carries them past the spar is not in the model
-                past = sum(q.length() for q in parts if q.name.startswith("rib_joint_")) * 2 * np.prod(q_section(parts)) * 1e-9 * b.hw.carbon_density
-                cad -= 1.9 * past  # The top caps' about as long, less the lap
+                past = sum(np.ptp(seg[:, 0]) for r in b._build(p)["extra"]["ribs"] for seg, _, _ in [(s[s[:, 0] < r["body"]["x_rib_caps"]], t, n) for s, t, n in r["body"]["joint"]])
+                cad -= past * 2 * np.prod(q_section(parts)) * 1e-9 * b.hw.carbon_density
             ribs = len(b.rib_stations(p)) / (half / p["rib_spacing"]) if g != "riblet" else 1
             assert abs(cad / (model * ribs) - 1) < 0.35, (name, g, cad, model)  # The root rib is open over the brace too
 
@@ -430,8 +430,8 @@ def test_riblets_hold_both_sheets(name):
 
 @pytest.mark.parametrize("name", ["A_strip", "A1_strip", "H_strip", "stock", "thin"])
 def test_root_ribs_edges_strips_and_film_lie_flat_on_each_other(name):
-    """The root rib stands in the plane of symmetry, and the wing's surface leans against it by the dihedral: its edges are beveled by that, top, bottom and tabs' feet, so that at
-    both of its faces they are as far under the surface as its strip is thick, the strip and the film lie flat on them, and its feet flat on the board, all within 0.03 mm."""
+    """The root rib stands in the plane of symmetry, and the wing's surface leans against it by the dihedral: its edges are beveled by that, top and bottom, so that at
+    both of its faces they are as far under the surface as its strip is thick, and the strip and the film lie flat on them, all within 0.03 mm."""
     from feather.cad import assembly, jig
 
     p = DESIGNS[name]()
@@ -454,8 +454,6 @@ def test_root_ribs_edges_strips_and_film_lie_flat_on_each_other(name):
         d_top, x = under(corners[np.abs(off - face) < 1e-6], "top")
         k = (d_top < 1.0) & (x > low) & (x < high)
         assert k.sum() > 3 and np.abs(d_top[k] - st.t_rc).max() < 0.03
-        feet = corners[(np.abs(off - face) < 1e-6) & (corners[:, 2] < b.board_z(p) + 0.5)]
-        assert len(feet) == 4 and np.allclose(feet[:, 2], b.board_z(p), atol=1e-6)
     for side in ("top", "bottom"):  # The strips: four corners across, the outer two in the surface, the inner two on the rib
         rings, _ = assembly.stock_rings(parts[f"rib_cap_00_{side}"])
         for a in range(4):
@@ -465,7 +463,7 @@ def test_root_ribs_edges_strips_and_film_lie_flat_on_each_other(name):
         middle = (rings.mean(axis=1) @ out)[1:-1]
         assert np.abs(middle - st.t_rib / 2).max() < 0.05  # Along the middle of the edge
         strip = assembly.part_shape(parts[f"rib_cap_00_{side}"])
-        assert strip.intersect(assembly.part_shape(assembly.without_tabs(rib))).Volume() < 0.02 * strip.Volume()
+        assert strip.intersect(assembly.part_shape(rib)).Volume() < 0.02 * strip.Volume()
     film = np.array(parts["film_top"].formed[0])  # From the plane of symmetry
     assert np.abs(under(film, "top")[0]).max() < 0.03 and np.abs(film @ out).max() < 1e-6
     # Cut square with room for both faces, and nothing to spare
@@ -518,23 +516,10 @@ def test_whole_riblets_and_bays():
         assert pieces(bays, n) - pieces(1, 0) == 2 * (bays - 1) + 2 * n * bays
 
 
-def test_board_and_tabs():
+def test_the_board_is_clear_of_every_rib():
     p = changed()
-    z = b.board_z(p)
-    ribs = [q for q in b.parts(p) if q.group == "rib"]
-    tabs = b.tabs(p)
-    for y in b.rib_stations(p):  # Two a rib
-        assert sum(np.isclose(t["y"], y) for t in tabs) == 2
-    for t in tabs:
-        assert t["z_board"] == z and t["z_top"] - z >= C.settings_of(p).rib_tab_height * 1e3 - 1e-9
-    assert all(t["rib"].endswith("_tail") for t in tabs)  # None under a nose: the D-box's bottom sheet, or foam, is there
-    for q in ribs:  # Every rib's lowest edge is the board, flat
-        if q.name.endswith("_nose"):
-            continue
-        v = q.outline[:, 1]
-        stretch = q.placement[2, 1]  # The root's v is z / cos(dihedral)
-        assert np.isclose(v.min() * stretch, z, atol=1e-6)
-        assert np.sum(np.isclose(v * stretch, z, atol=1e-6)) >= 2
+    low = min(q.outline[:, 1].min() * q.placement[2, 1] for q in b.parts(p) if q.group == "rib")  # (The root's v is z / cos(dihedral))
+    assert low - b.board_z(p) == pytest.approx(b.BOARD_ROOM, abs=0.1)
 
 
 @pytest.mark.parametrize("name", ["A_strip", "H_strip", "stock", "changed", "tip"])
@@ -569,14 +554,15 @@ def test_rib_caps_reach_the_trailing_edge_strip(name):
 @pytest.mark.parametrize("name", ["A_strip", "A1_strip", "changed", "stock", "gentle"])
 def test_rib_caps_run_on_past_the_spar(name):
     """Carbon from each tail to its nose, top and bottom: the top cap in one length from the trailing-edge strip nearly to the leading-edge
-    strip, a joint strip from there to under the bottom cap, ahead of the front jig tab; both against the outside of the spar
-    cap all across it, inside the section, the top cap no steeper than 1:20 to the surface, and clear of the balsa."""
+    strip, and the bottom one as far; both against the outside of the spar
+    cap all across it, inside the section, no steeper than 1:20 to the surface, and clear of the balsa."""
     p = d.load_params(Path(__file__).parent / "data/A_gentle_small.json") if name == "gentle" else DESIGNS[name]()
     parts = {q.name: q for q in b.parts(p)}
     for r in b._build(p)["extra"]["ribs"]:
         i, st = r["index"], r["station"]
-        strips = {side: next((seg, t, n) for stem, s, (seg, t, n) in b._carbon(r) if s == side and (stem == "rib_joint") == (side == "bottom")) for side in ("top", "bottom")}
-        assert np.isclose(strips["top"][0][-1, 0], st.rib_cap(True, r["body"]["x_rib_caps"], r["body"]["x_tail_end"])[0][-1, 0])
+        strips = {side: carbon for side, carbon in b._carbon(r)}
+        for side, (seg, _, _) in strips.items():
+            assert np.isclose(seg[-1, 0], st.rib_cap(side == "top", r["body"]["x_rib_caps"], r["body"]["x_tail_end"], side == "top" or not r["spliced"])[0][-1, 0])
         for side, (seg, t, n) in strips.items():
             inner = seg - n * t[:, None]
             ahead = st.le_square()[1] + 4 if i else st.x_cap_front - b.ROOT_STRIP + 0.1  # The root's end on the wing mount's block
@@ -587,14 +573,10 @@ def test_rib_caps_run_on_past_the_spar(name):
             assert on.sum() > 1 and np.abs((inner[on] - P) @ N).max() < 0.03  # The surface's curve over a flat cap
             x = np.arange(seg[0, 0], min(seg[-1, 0], st.x_te - 4), 1.0)
             depth = _distance_to_polyline(np.stack([x, np.interp(x, seg[:, 0], seg[:, 1])], axis=1), st.contour)
-            assert side == "bottom" or np.abs(np.diff(depth)).max() < 0.05  # The joint strip's as the tab leaves it room: `structures.rib_joints`
+            assert np.abs(np.diff(depth)).max() < 0.05
             for piece in r["pieces"].values():
                 assert _overlap(st.to_half(np.vstack([seg, inner[::-1]])), piece) < 0.02, (i, side)
-        strip, (low, _, _) = strips["bottom"][0], st.rib_cap(False, r["body"]["x_rib_caps"], r["body"]["x_tail_end"], not r["spliced"])
-        tab = min(q["x0"] for q in b.tabs(p) if q["rib"] == f"rib_{i:02d}_tail")
-        assert strip[-1, 0] - low[0, 0] > 1.5 and st.to_half(strip[-1:])[0, 0] < tab
-        assert np.linalg.norm(strip[-1] - [strip[-1, 0], np.interp(strip[-1, 0], low[:, 0], low[:, 1])]) < st.t_rc + 0.02  # Against the bottom cap
-        assert {f"rib_joint_{i:02d}", f"rib_cap_{i:02d}_top", f"rib_cap_{i:02d}_bottom"} <= set(parts)
+        assert {n for n in parts if n.startswith(f"rib_cap_{i:02d}")} == {f"rib_cap_{i:02d}_top", f"rib_cap_{i:02d}_bottom"}  # Each in one length
 
 
 @pytest.mark.parametrize("name", ["A_strip", "A_rod", "H_strip", "B_xps", "stock", "thin"])
@@ -834,13 +816,13 @@ def test_leading_edge_strip_says_where_to_crack_it():
 def test_what_hands_and_grass_meet_is_closed(name, bays, span):
     """The splices end within the trailing edge's own outline; a rod lies flush in the leading edge; the tip has a gusset in its rear corner; the
     corner over the brace is closed, flush; the top sheet is open over the screws' heads."""
-    pytest.importorskip("cadquery")
+    cq = pytest.importorskip("cadquery")
     from feather.cad import assembly, wing_mount
 
     p = _varied(name, bays, span)
     parts = {q.name: q for q in b.parts(p)}
     joints = [q["rib"] for q in b.te_splices(p)]
-    new = ("le_rod", "root_fillet", "tip_corner_gusset", "dbox_top_0", *(f"te_splice_{k:02d}" for k in joints))
+    new = ("le_rod", "tip_corner_gusset", "dbox_top_0", *(f"te_splice_{k:02d}" for k in joints))
     shapes = {n: assembly.part_shape(parts[n]) for n in new}
     assert all(s.isValid() and s.Volume() > 0 for s in shapes.values())
     te = b.hw.cap_stocks[C.settings_of(p).te_strip]["width"] * 1e3
@@ -856,12 +838,17 @@ def test_what_hands_and_grass_meet_is_closed(name, bays, span):
         middle = st.to_3d(st.le_rod()[0][None, :])[0]
         assert abs(middle[0] - np.interp(middle[1], rod.path[:, 1], rod.path[:, 0])) < 0.3
         assert -1e-6 < st.le_rod()[0][0] - r - st.contour[:, 0].min() < 0.1  # Flush in front, or as near as a sharp nose lets it
-    fillet = parts["root_fillet"]
-    for u, v in fillet.outline:
-        x, y, z = (fillet.placement @ [u, v, fillet.thickness, 1.0])[:3]
-        st = b.station(p, max(y, 0.0))
-        xc = b._unturn(np.array([[x, z]]), st.t, st.x_spar, st.xs)[0]
-        assert -0.25 < xc[1] - st.z_upper(0.0, xc[0]) < 0.02
+    # The top sheet's tongue covers the corner, flush: from the sheet's aft edge to the root gusset's, clear of the root rib and its cap
+    y0, y1, aft = b._root_tongue(p, b._brace(p))
+    assert y1 - y0 > 8 and "root_fillet" not in parts
+    for y in np.linspace(y0 + 0.2, y1 - 2, 5):
+        st = b.station(p, y)
+        for x in (aft(y) - 0.3, (aft(y) + st.x_spar) / 2):
+            xc = st.xs + x - st.x_spar
+            z = float(st.to_half(np.array([[xc, st.z_upper(0.0, xc)]]))[0, 1])
+            assert shapes["dbox_top_0"].isInside(cq.Vector(x, y, z - 0.15), 1e-4) and not shapes["dbox_top_0"].isInside(cq.Vector(x, y, z + 0.1), 1e-4), (x, y)
+    for n in ("rib_00_tail", "rib_cap_00_top", "root_gusset"):
+        assert assembly.part_shape(parts[n]).intersect(shapes["dbox_top_0"]).Volume() < 0.1, n
     heads = sum(np.pi * (s["head"][0] / 2) ** 2 for s in wing_mount.screws.values()) / 2 * parts["dbox_top_0"].thickness
     whole = b.formed_shape(parts["dbox_top_0"]).Volume()
     assert 0.8 * heads < whole - shapes["dbox_top_0"].Volume() < 1.8 * heads

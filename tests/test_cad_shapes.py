@@ -23,7 +23,7 @@ SMALL = dict(
     hatch_="tape of 0.05 mm", cell_tongue="tape of 0.05 mm", belly_glass="a ply, drawn 0.06 mm thick",
     jig_cradle="a joint across a wing's surface of many strips", jig_rest_te="a pocket that runs out at its top")
 INSIDE = {("le_strip", "dbox"): "sanded to the sheets once it is glued", ("le_strip", "rib"): "as the sheets",
-          ("dbox", "rib_cap"): "pressed into the sheet over the spar caps", ("dbox", "rib_joint"): "as the caps",
+          ("dbox", "rib_cap"): "pressed into the sheet over the spar caps",
           ("rib_cap_00", "spar_cap"): "the strip turns from the leaning rib's edge flat onto the spar cap"}
 TO_MEND = ()  # Starts of the names of parts that do not pass yet: take a name out once it does
 

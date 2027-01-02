@@ -289,7 +289,7 @@ def _near(a, b):
 @pytest.mark.parametrize("name", FINAL[:1])  # The small one was solved before the pylon needed room to slide
 def test_wing_mount_holds_the_wing_at_its_spar_and_nowhere_else(name):
     """The pylon's top is the wing's lower surface from its nose to just behind the spar; the block behind it fills the D-box, against the brace.
-    Neither cuts into the wing, and nothing of the mount comes near the film, the trailing edge or, ahead of their jig tabs, the ribs' tails."""
+    Neither cuts into the wing, and nothing of the mount comes near the film, the trailing edge or the ribs' tails."""
     from feather.cad import builtup
 
     params = load(name)

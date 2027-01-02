@@ -130,7 +130,7 @@ def test_the_view_of_a_whole_design(gentle):
 SEEN = [
     (r"rib_\d+_(nose|tail)$|riblet_", "Ribs and riblets", "wing", "balsa"), (r"rib_(cap|joint)_", "Ribs and riblets", "wing", "carbon"),
     (r"spar_cap_|le_rod|te_(strip|splice)_", "Spar, leading and trailing edge", "wing", "carbon"), (r"dihedral_brace", "Spar, leading and trailing edge", "wing", "aluminium"),
-    (r"web_|le_strip|.*gusset|root_fillet", "Spar, leading and trailing edge", "wing", "balsa"), (r"dbox_", "D-box sheets", "wing", "balsa"), (r"film_", "Film", "wing", "film"),
+    (r"web_|le_strip|.*gusset", "Spar, leading and trailing edge", "wing", "balsa"), (r"dbox_", "D-box sheets", "wing", "balsa"), (r"film_", "Film", "wing", "film"),
     (r"vtail_(fixed|ruddervator)_(left|right)$", "V-tail", "tail", "foam"), (r"vtail_(.*_skin|strap_.*)$", "V-tail", "tail", "glass"), (r"vtail_hinge_tape_", "V-tail", "tail", "film"),
     (r"vtail_horn_", "Printed parts", "tail", "print"), (r"vtail_mount", "Printed parts", "tail", "foamed print"),
     (r"pushrod_guide_", "Printed parts", "boom", "print"), (r"pushrod_wire_", "Boom and pushrods", "boom", "steel"), (r"pushrod_|boom$", "Boom and pushrods", "boom", "carbon"),
@@ -751,14 +751,12 @@ def test_build_twist_asks_for_rudder(gentle):
 
 
 def test_hours_left_out_are_counted_from_the_parts():
-    minutes = dict(rib=[4, ""], tab_removal=[1, ""], rib_cap=[2, ""])
+    minutes = dict(rib=[4, ""], rib_cap=[2, ""])
     bom = [dict(group="rib", parts=f"rib_0{k}_{end}", quantity=2.0) for k in range(6) for end in ("nose", "tail")]
     bom.append(dict(group="brace", parts="te_splice_01 .. te_splice_04 (4)", quantity=8.0))
-    bom.append(dict(group="rib_cap", parts="rib_joint_00", quantity=2.0))
     rows = make_package.hours_left_out(dict(construction="A", hours=dict(counts=dict(rib=11.0), minutes=minutes)), bom)
     counts = {what.split(":")[0]: (n, each) for what, n, each in rows}
-    assert counts["A second root rib"] == (1, 9) and counts["A splice under a joint of the trailing-edge strip"][0] == 8
-    assert counts["A joint strip under the bottom spar cap, at each rib"][0] == 2
+    assert counts["A second root rib"] == (1, 8) and counts["A splice under a joint of the trailing-edge strip"][0] == 8
     assert make_package.hours_left_out(dict(construction="H"), bom) == []
 
 

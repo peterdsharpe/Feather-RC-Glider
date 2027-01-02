@@ -282,7 +282,7 @@ def _fit_coupon() -> list:
 
 def _twist_text(params) -> str:
     """The twist's tolerance, as light under one end of each rib's tail."""
-    return "Pass: each on both, or off one by at most " + ", ".join(f"{g:.2f}" for g in jig.twist_light(params)) + f" mm, root to tip ({jig.TWIST[0]:g} deg). The limit is twice that."
+    return "Pass: each rib on both its seats, or off one by at most " + ", ".join(f"{g:.2f}" for g in jig.twist_light(params)) + f" mm, root to tip ({jig.TWIST[0]:g} deg). The limit is twice that."
 
 
 def ribs_named(ribs) -> str:
@@ -350,7 +350,7 @@ def _wing_ribbed(params, perf, sheets) -> list:
               f"Lay the strips on the rest and the splice{'s' if len(spliced) > 1 else ''}, abraded there, a touch of CA at each mitre. Pass: the tails' ends touch them."]
     else:
         te = [f"Lay the TE strip on its rest in one length, root to tip, its ends cut to the table on {strips}. No cut at any rib. Pass: the tails' ends touch it."]
-    check = "Look along the span under the ribs, at both seats. " + _twist_text(params) + " If more, find what lifts it."
+    check = "Look along the span under the ribs. " + _twist_text(params) + " If more, find what lifts it."
     scarf = "their" if con.settings_of(params).bottom_covered else "the top ones'"
     caps_on = [f"Cut two rib caps for each rib, in one length each, to the table on {_sheet(sheets, 'Detail: rib joint') if box else strips}. Sand {scarf} aft ends to a scarf.",
                "On a flat table, glue each bottom cap along the middle of its rib tail's lower edge with thin CA" + (", from the rear end to the spar cap's notch. What is ahead of that stays free. Pass: no gap." if box else ". Pass: no gap."),
@@ -405,7 +405,7 @@ def _wing_ribbed(params, perf, sheets) -> list:
             "Tape the root rib's along the middle of its bevel, as before. Pass: a straightedge across ribs 00 and 01 lies flat on both strips.",
             "Chamfer the LE strip's upper front corner with a sanding block along the span, resting on rib noses and riblets; take nothing off those. Pass: about 1 mm back, so that the top sheet lies without a step.",
             f"Wet the top sheets, form them over the frame under sandbags, and rub them down where a rib cap crosses the spar cap. Let them dry. Pass: at most {t_rc:.2f} mm stands proud there.",
-            "Close the box on the jig: glue the top sheets with aliphatic to LE strip, ribs, riblets and cap, on the right half with slow epoxy to the block, front edge taped to the shelf, tongue on the root gusset, sandbags end to end. Overnight: the cradle sets the twist.",
+            "Close the box on the jig: glue the top sheets with aliphatic to LE strip, ribs, riblets and cap, on the right half with slow epoxy to the block, front edge taped to the shelf, tongue on the root gusset, sandbags on. Overnight: the cradle sets the twist.",
             lift,
             *_box_twist_steps(params, perf),
             nick,
@@ -508,7 +508,7 @@ def _wing_ribbed(params, perf, sheets) -> list:
             *cradle,
             "Shrink the two halves in turns, a third of the way each time. " + behind,
         ]
-    film.append("The twist, last check, the film cold, weights and cloth off, the TE rest back on its lines: each half in its jig by its own weight, the ribs over their seats. " + _twist_text(params))
+    film.append("The twist, last check, the film cold, weights and cloth off, the TE rest back on its lines: each half in its jig by its own weight. " + _twist_text(params))
     if box:
         film += ["Over the limit, twist that half by hand as far past the design's angle the other way, have it held so, and iron the film tight, off the jig. Let it cool and check again.",
                  "What does not come out in three goes is in the D-box: note it. Trim the airplane for it only if both halves are within the limit."]
