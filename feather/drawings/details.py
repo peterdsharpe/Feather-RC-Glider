@@ -12,8 +12,10 @@ import numpy as np
 from matplotlib.collections import LineCollection, PolyCollection
 from matplotlib.colors import to_rgb
 
+from feather import design
 from feather import geometry as geo
 from feather import hardware as hw
+from feather import mass
 from feather.cad import assembly, builtup, jig, pod, tail, wing_mount
 from feather.drawings import sequence
 
@@ -143,7 +145,7 @@ def sheet_pod_sections(params, perf, ctx):
     x_brick, x_cell, x_plug = pod.tray_range(params)[0] + 1.0, bay["x0"] + 46.0, (q.xmin + q.xmax) / 2
     x_tail, x_tab = sum(pod.tail_cone_range(params)[2:]) / 2, pod.tab_x(params)  # In the rods' holes, and through the hatch's tab
     y_line, z_line = tail.pushrod_paths(params)[1][0][1:]
-    xb, zb = pod.boom_radius(params, x_brick), geo.boom_z * MM
+    xb, zb = pod.boom_radius(params, x_brick), geo.boom_z(params) * MM
     s = 2 / dr.IN
     top = page.top - 1.0
     z_hi, z_lo = float(geo.pod_size(params)["z_top"]) * MM, float(geo.pod_size(params)["z_bottom"]) * MM
@@ -189,7 +191,7 @@ def sheet_pod_sections(params, perf, ctx):
         f"- Tail cone from x {pod.tail_cone_range(params)[0]:.1f}: both halves reach {pod.tongue:g} into it, {pod.tongue_gap:g} of room; two holes {pod.exit_width:g} wide over the pushrods, z {z_line:.1f}",
         f"- Screws: nylon M2 x {pod.shell_screw['length']:g}, countersunk: top at x {pod.shell_screw_place(params, 1)[0]:.1f}, bottom at x {pod.shell_screw_place(params, -1)[0]:.1f}",
         f"- Antenna: {pod.antenna['length']:g} straight inside the shell's left wall, through two eyes on the shelf, from x {pod.antenna_path(params)[1, 0]:.1f}, z {pod.antenna_path(params)[1, 2]:.1f}",
-        f"- Brick: {pod.brick_tape:g} of foam tape under it, {geo.pod_shelf_gap * MM:g} of air over it; boom {2 * xb:.1f} dia there, its axis at z {zb:.1f}; the motor's {(geo.motor_z - geo.boom_z) * MM:g} over it"], 74)
+        f"- Brick: {pod.brick_tape:g} of foam tape under it, {geo.pod_shelf_gap * MM:g} of air over it; boom {2 * xb:.1f} dia there, its axis at z {zb:.1f}; the motor's {(geo.motor_z(params) - geo.boom_z(params)) * MM:g} over it"], 74)
     x_t, y_t = dr.EDGE + 10.6, page.bottom + 3.05
     hit = wing_mount.nose_strike
     page.text((x_t, y_t), f"What it stands (stopped from {hit['speed']:g} m/s in {hit['stop'] * MM:g} mm, judged; mean loads)", weight="bold")
@@ -218,7 +220,7 @@ def sheet_wing_mount(params, perf, ctx):
     by = {p.name: p for p in ctx["parts"]}
     mount = by["wing_mount"].shape.val()
     m = wing_mount.layout(params)
-    zb = geo.boom_z * MM
+    zb = geo.boom_z(params) * MM
     fills = dict(root_block="#9db8d6", dihedral_brace="#e2e6ea", wing_screw_front="#f4f4f4", wing_screw_rear="#f4f4f4", wing_insert_front="#d8b13a", wing_insert_rear="#d8b13a")
     inner = {k: assembly.part_shape(by[k]) for k in fills}
     boom = _slab(pod.boom(params), 0.0, m["x_tail"] + 4)
@@ -275,7 +277,7 @@ def sheet_wing_mount(params, perf, ctx):
     page.text((x_t, y_t - 0.18), "\n".join(rows), size=dr.FONT - 1.5, va="top")
     q = wing_mount.loads(params, perf.get("dive_speed", 10.0))
     y_t -= 0.35 + len(rows) * 0.125
-    page.text((x_t, y_t), f"Mounts compared on an earlier wing, of 1.43 m (estimates). This one now: {hw.wing_mount_mass * 1e3:.1f} g, {hw.exposed_drag_areas['wing_mount'] * 1e4:.1f} cm^2", weight="bold")
+    page.text((x_t, y_t), f"Mounts compared on an earlier wing, of 1.43 m (estimates). This one now: {float(mass.wing_mount(params).mass) * 1e3:.1f} g, {float(design.exposed_drag_areas(params)['wing_mount']) * 1e4:.1f} cm^2", weight="bold")
     y_t -= 0.18
     for what, grams, drag, seconds, first in MOUNTS:
         lines = textwrap.wrap(f"- {what}: {grams}; drag area {drag} cm^2; wing off in {seconds} s. Breaks first: {first}", 92)
@@ -285,11 +287,12 @@ def sheet_wing_mount(params, perf, ctx):
         f"- Loads: a tip pushed up or down with all that the spar holds, {q['roll']:.2f} N m; a tip pushed fore or aft with {wing_mount.handling_force:g} N, or caught at {wing_mount.tip_strike['speed']:g} m/s and stopped in "
         f"{wing_mount.tip_strike['stop'] * MM:.0f} mm, {q['yaw']:.2f} N m; the tail at its stall at the dive speed, {q['pitch']:.2f} N m; the nose stopped from {wing_mount.nose_strike['speed']:g} m/s in {wing_mount.nose_strike['stop'] * MM:.0f} mm, {q['nose']:.0f} N (judged)",
         "- " + sequence.hold_text(params),
-        f"- The hold: flat sides {2 * wing_mount.hold['half']:.1f} apart, {z1 - z0:.1f} high; a web between them at z {m['z_web']:.1f} takes a pinch of {wing_mount.pinch_force:g} N. A light push on a wing's tip turns the airplane in the fingers: steady it with the other hand",
+        f"- The hold: flat sides {2 * wing_mount.hold['half']:.1f} apart, {z1 - z0:.1f} high; {'webs' if len(m['z_web']) > 1 else 'a web'} between them at z {' and '.join(f'{z:.1f}' for z in m['z_web'])} take{'' if len(m['z_web']) > 1 else 's'} a pinch of {wing_mount.pinch_force:g} N. A light push on a wing's tip turns the airplane in the fingers: steady it with the other hand",
+        f"- The wing on the boom: its root's chord {params['wing_twists'][0]:.1f} deg nose up, {-zb:.1f} over the boom's axis at the spar; its trailing edge's lower side then {wing_mount.tail_height(params)[1]:.1f} over the boom (a ruler there checks it)",
         f"- The seat is {2 * wing_mount.block_half[1]:.0f} wide under the spar, where the wing's roll presses on it", "- Nothing of the mount touches film, trailing edge or a rib's tail",
         f"- Two straight holes, {pod.linkage_hole:g} dia, {2 * wing_mount.passage_y:g} apart at z {m['z_line']:.1f}, pass the tail's pushrods",
         f"- Bore: {pod.clearance:g} radial clearance on the boom; it slides {wing_mount.slide_range(params)[0]:.0f} forward, {wing_mount.slide_range(params)[1]:.0f} aft. Glue the sleeve last, in a ring {wing_mount.glue_ring:g} long at each end and nowhere between: it can come off again",
-        "- The block: glued to the brace first, then into the right half; the holes through the sheets are drilled from its own, the halves joined"], 84)
+        "- The block: glued to the brace first, then into the right half; the holes through the sheets are drilled from its own, the halves joined"], 98)
     return [page]
 
 
@@ -726,7 +729,7 @@ def sheet_propeller(params, perf, ctx):
 def sheet_tail_linkage(params, perf, ctx):
     from feather import drawings as dr
 
-    a, zb = tail.adapter(params), geo.boom_z * MM
+    a, zb = tail.adapter(params), geo.boom_z(params) * MM
     mount = tail.vtail_mount(params).val()
     laid = {k: v[0] for k, v in tail.straps(params).items()}
     bb = mount.BoundingBox()

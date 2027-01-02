@@ -23,6 +23,7 @@ LW_ASA_START = "Start at 260 C, 45% flow, 40 mm/s, bed 100 C, fan off, no retrac
 LW_PLA_START = "Start at 250 C, 45% flow, 40 mm/s, fan off, no retraction (judged, after ColorFabb's data sheet: each printer differs)"
 PLA_START = "210 C, 0.15 mm layers, 100% infill (judged)"
 TRIAL_RIB = 60.0  # [mm] Behind the spar, where the trial rib's weight hangs (judged: nearer than the tail's end, which folds sideways first); and its stubs of cap
+TAIL_TOLERANCE = 1.2  # [mm] Of the root's trailing edge over the boom: half a degree of the wing's angle, the most that its jig passes too (`jig.TWIST`)
 GLUE_ROOM = 20.0  # [mm] That the wing's mount is slid aft of its place while the boom gets its glue (judged)
 TRIAL_ARM = 60.0  # [mm] From the trial root joint to each support (judged: with no D-box to hold them, longer caps fold sideways first)
 WING_PARTS = ("Bench tests", "Trial pieces", "Jig", "D-box and ribs", "Joining the halves", "Bottom rib caps and proof load", "Film")  # Of a ribbed wing
@@ -808,7 +809,7 @@ def print_settings(params, perf=None) -> list:
            f"Solid PETG (the motor's plate and mount, the spinner, which ASA serves too: at full throttle motor, ESC and leads give {heat} of heat, and PLA softens near 60 C, PETG near 80): 240 C, bed 80 C, little fan"]
     how = dict(motor_plate="flat; solid", motor_mount="on its ring; solid, no supports", avionics_mount="upside down, on its walls' top edges; walls of two lines, solid; supports under its two collars",
                battery_shelf="upside down, its floor and all rims on the bed; solid, no supports",
-               wing_mount="standing on its nose; walls of two lines, the posts and the web between them solid; 5 mm brim, no supports",
+               wing_mount="standing on its nose; walls of two lines, the posts and the webs between them solid; 5 mm brim, no supports",
                pod_shell_bottom="standing on its nose edge; one line, no infill, no floor or roof; 5 mm brim",
                pod_shell_top="as the bottom half", pod_tail_cone="on its wide end; one line; 5 mm brim", pod_hatch="on its front edge; one line; 5 mm brim",
                vtail_mount=f"standing on its flat rear end; walls of one line, no infill, its hollows left empty, its walls {tail.adapter(params)['wall']:.1f} mm", vtail_horn="on its foot; solid",
@@ -919,6 +920,7 @@ def build_sequence(params, perf=None, sheets=None, hands_off=None) -> list:
     out.append(("The cell, in and out", cell_steps(params)))
     out.append(("Balance, then glue the wing's mount", [
         "Seat the wing on the pylon, where it lies one way only. " + screws_text(params) + ". Snug, and no more: nylon.",
+        f"Check the wing's angle on the boom, {params['wing_twists'][0]:.1f} deg nose up: stand a ruler on the boom at the root's trailing edge. Pass: {wing_mount.tail_height(params)[1]:.1f} mm, +/-{TAIL_TOLERANCE:g}, to its lower side, and no guide or rod touches the wing.",
         f"Hold it and launch it by the wing's mount, thumb and finger on its flat sides under the spar, x {m['hold'][0]:.0f} to {m['hold'][1]:.0f}, between the ridges. Not by the pod, the nose, the trailing edge, the ribs' tails or the film ({_sheet(sheets, 'Detail: wing mount')}).",
         *_marks(params),
         "Put everything on board: rods and guides, the servos centered, the propeller folded, the shell's top on and the hatch shut, the cell against the motor mount.",

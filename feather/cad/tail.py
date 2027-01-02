@@ -376,7 +376,7 @@ def panel_to_geometry(part: cq.Workplane, params: dict, side: int = 1) -> cq.Wor
         part.translate((-float(hinge_x(params)), 0, 0))
         .rotate((0, 0, 0), (0, 1, 0), params["vtail_incidence"])
         .rotate((0, 0, 0), (1, 0, 0), params["vtail_dihedral"])
-        .translate((params["x_tail"] * MM, 0, geo.boom_z * MM))
+        .translate((params["x_tail"] * MM, 0, geo.boom_z(params) * MM))
     )
     return part.mirror("XZ") if side < 0 else part
 
@@ -398,7 +398,7 @@ def panel_matrix(params: dict, side: int = 1) -> onp.ndarray:
         m[:3, 3] = x, y, z
         return m
 
-    m = (shift(params["x_tail"] * MM, 0, geo.boom_z * MM) @ rotation(0, params["vtail_dihedral"])
+    m = (shift(params["x_tail"] * MM, 0, geo.boom_z(params) * MM) @ rotation(0, params["vtail_dihedral"])
          @ rotation(1, params["vtail_incidence"]) @ shift(-float(hinge_x(params)), 0, 0))
     return onp.diag([1.0, -1.0, 1.0, 1.0]) @ m if side < 0 else m
 
@@ -455,7 +455,7 @@ def rod_passage(params: dict) -> tuple:
         height = pod.boom_radius(params, x0) + pod.clearance + pod.wall + pod.linkage_hole / 2 + 0.1
         return (x0, float(geo.spar_ends(params)[0][0]) * MM, x1), pod.linkage_hole, height
     m = wing_mount.layout(params)  # Through the pylon's solid nose, the post of its rear screw and its solid tail
-    return (float(m["x_nose"]), float(m["x_rear"]), float(m["x_tail"])), wing_mount.passage_y, float(m["z_line"]) - geo.boom_z * MM
+    return (float(m["x_nose"]), float(m["x_rear"]), float(m["x_tail"])), wing_mount.passage_y, float(m["z_line"]) - geo.boom_z(params) * MM
 
 
 def passage_end(params: dict) -> float:
@@ -484,7 +484,7 @@ def pushrod_guides(params: dict) -> onp.ndarray:
     from feather.cad import pod
 
     held, y, height = rod_passage(params)
-    x0, z, hole = held[-1], geo.boom_z * MM + height, horn_hole(params)
+    x0, z, hole = held[-1], geo.boom_z(params) * MM + height, horn_hole(params)
     ahead = [(min((pod.shell_end(params) + held[0]) / 2, servo_x(params) + guide_spacing), y, z)] if held[0] - servo_x(params) > guide_spacing else []
     out, up = last_guide_shift
     rise = onp.hypot(hole[1] - y - out, hole[2] - z - up)
@@ -511,7 +511,7 @@ def _rod_beam(params: dict, side: int = 1, deflection: float = 0.0):
     from scipy.interpolate import CubicSpline
 
     held, y, height = rod_passage(params)
-    line = [(x, y, geo.boom_z * MM + height) for x in (servo_x(params), *held)]
+    line = [(x, y, geo.boom_z(params) * MM + height) for x in (servo_x(params), *held)]
     at = onp.array(sorted([*line, *map(tuple, pushrod_guides(params))]))
     at = onp.vstack([at * [1, side, 1], horn_hole(params, side, deflection)])
     return at[:, 0], CubicSpline(at[:, 0], at[:, 1:], bc_type="natural")
@@ -542,7 +542,7 @@ def pushrod_paths(params: dict, deflection: float = 0.0) -> dict:
     for side in (1, -1):
         x, beam = _rod_beam(params, side, deflection)
         along = onp.unique(onp.concatenate([onp.linspace(a, b, 7) for a, b in zip(x[1:], x[2:])]))
-        out[side] = onp.vstack([[(start, side * y, geo.boom_z * MM + height)], onp.c_[along, beam(along)]])
+        out[side] = onp.vstack([[(start, side * y, geo.boom_z(params) * MM + height)], onp.c_[along, beam(along)]])
     return out
 
 
@@ -617,7 +617,7 @@ def pushrod_guide(params: dict, x: float, y: float, z: float) -> cq.Workplane:
     """One guide for both rods [mm], glued on the boom at `x`, its bores at +-`y` and `z`: two bores on a web, its foot round the boom, its front edges rounded."""
     from feather.cad import pod
 
-    zb, r, high = geo.boom_z * MM, guide_bore / 2 + guide_wall, z - geo.boom_z * MM
+    zb, r, high = geo.boom_z(params) * MM, guide_bore / 2 + guide_wall, z - geo.boom_z(params) * MM
     x0 = x - guide_length / 2
     plane = cq.Workplane("YZ", origin=(x0, 0, zb))
     body = plane.pushPoints([(y, high), (-y, high)]).circle(r).extrude(guide_length)
@@ -841,9 +841,9 @@ def _bezier(points, t) -> onp.ndarray:
     return sum(c * t**k * (1 - t) ** (3 - k) * p for k, (c, p) in enumerate(zip((1, 3, 3, 1), points)))
 
 
-def _outline_wire(x: float, section: dict) -> cq.Wire:
+def _outline_wire(params: dict, x: float, section: dict) -> cq.Wire:
     """The closed outline at `x` [mm] of a section as `mount_sections` gives it, both halves: eight edges, from the right socket's mouth on, clockwise from behind."""
-    at = lambda p, side: cq.Vector(x, side * p[0], geo.boom_z * MM + p[1])  # noqa: E731
+    at = lambda p, side: cq.Vector(x, side * p[0], geo.boom_z(params) * MM + p[1])  # noqa: E731
     curve = lambda c, side: cq.Edge.makeBezier([at(p, side) for p in c])  # noqa: E731
     line = lambda a, b, side: cq.Edge.makeLine(at(a, side), at(b, side))  # noqa: E731
     tip, below, above = section["tip"], section["below"], section["above"]
@@ -874,7 +874,7 @@ def vtail_mount(params: dict) -> cq.Workplane:
     """
     q = _adapter_layout(params)
     x0, x1, w, tip = q["x_front"], q["x_back"], q["wall"], q["tip"]
-    zb, x_tab, ramp = geo.boom_z * MM, tab_x(params), x0 - adapter_ramp
+    zb, x_tab, ramp = geo.boom_z(params) * MM, tab_x(params), x0 - adapter_ramp
 
     def loft(*wires):
         return cq.Workplane().add(cq.Solid.makeLoft(list(wires), ruled=True))
@@ -887,8 +887,8 @@ def vtail_mount(params: dict) -> cq.Workplane:
     def body(wall, a, b, r, x_ring):
         """The outline's solid from x = a to b, and ahead of it the ramp, down to a circle of radius r at `x_ring`. In pieces along x, which changes no surface: a mesh of one long
         twisted face cuts its corners, by a third of a wall."""
-        wires = [_outline_wire(x, mount_sections(params, x, wall)) for x in onp.linspace(a, b, 9)]
-        return loft(_outline_wire(x_ring, _ring_section(params, r)), wires[0]), loft(*wires)
+        wires = [_outline_wire(params, x, mount_sections(params, x, wall)) for x in onp.linspace(a, b, 9)]
+        return loft(_outline_wire(params, x_ring, _ring_section(params, r)), wires[0]), loft(*wires)
 
     def cylinder(r, a, b):
         return cq.Workplane("YZ", origin=(a, 0, zb)).circle(r).extrude(b - a)
@@ -942,7 +942,7 @@ def straps(params: dict) -> dict:
             p = onp.stack([onp.interp(u * a[-1], a, c) for c in p.T], axis=1)
             along = onp.gradient(p, axis=0)
             away = onp.stack([along[:, 1], -along[:, 0]], axis=1) / onp.linalg.norm(along, axis=1)[:, None] * (-1 if name == "outer" else 1)
-            rings.append([cq.Vector(v, y, geo.boom_z * MM + z) for y, z in onp.vstack([p + 0.03 * away, (p + (thick + 0.03) * away)[::-1]])])
+            rings.append([cq.Vector(v, y, geo.boom_z(params) * MM + z) for y, z in onp.vstack([p + 0.03 * away, (p + (thick + 0.03) * away)[::-1]])])
             lengths.append(a[-1])
         out[name] = (cq.Solid.makeLoft([cq.Wire.makePolygon(r, close=True) for r in rings], ruled=True), float(onp.trapezoid(lengths, x)))
     return out

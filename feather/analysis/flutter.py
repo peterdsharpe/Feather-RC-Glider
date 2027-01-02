@@ -243,27 +243,27 @@ class Airplane(Frame):
                 continue
             self._point(root, np.array([float(m.x_cg), float(m.y_cg), float(m.z_cg)]), float(m.mass), np.diag([0, float(m.Iyy), float(m.Izz)]))
         self._point(root, np.array([params["wing_chords"][0] / 2, 0, 0]), hw.wing_joint_mass[params["wing_construction"]])
-        self._point(root, np.array([(params["x_nose"] + params["wing_chords"][0]) / 2, 0, geo.boom_z]), hw.airframe_extras_mass)
+        self._point(root, np.array([(params["x_nose"] + params["wing_chords"][0]) / 2, 0, geo.boom_z(params)]), hw.airframe_extras_mass)
         ### The boom
         x_nose, x_tail = params["x_nose"], params["x_tail"]
         tube = lambda x: [float(v) for v in geo.boom_diameters(params, (x - x_nose) / (x_tail - x_nose))]  # noqa: E731
         along = lambda x: hw.boom_density * np.pi / 4 * (tube(x)[0] ** 2 - tube(x)[1] ** 2) + float(props["linkages"].mass) / (x_tail - x_nose)  # [kg/m]  # noqa: E731
         for x0, x1 in zip(np.linspace(x_nose, clamp, 9), np.linspace(x_nose, clamp, 9)[1:]):
-            self._point(root, np.array([(x0 + x1) / 2, 0, geo.boom_z]), along((x0 + x1) / 2) * (x1 - x0))
+            self._point(root, np.array([(x0 + x1) / 2, 0, geo.boom_z(params)]), along((x0 + x1) / 2) * (x1 - x0))
         x_adapter = float(geo.vtail_adapter(params)["x_front"])
-        last, up = self._node(np.array([clamp, 0, geo.boom_z]), on=root), np.array([0.0, 0, 1])
+        last, up = self._node(np.array([clamp, 0, geo.boom_z(params)]), on=root), np.array([0.0, 0, 1])
         for x0, x1 in zip(np.linspace(clamp, x_adapter, n_boom + 1), np.linspace(clamp, x_adapter, n_boom + 1)[1:]):
-            here = self._node(np.array([x1, 0, geo.boom_z]))
+            here = self._node(np.array([x1, 0, geo.boom_z(params)]))
             outer, inner = tube((x0 + x1) / 2)
             I = np.pi / 64 * (outer**4 - inner**4)
             self.elements.append((last, here, _beam(self.T[last][0], self.T[here][0], hw.boom_youngs_modulus * I, hw.boom_youngs_modulus * I, boom * hw.boom_shear_modulus * 2 * I, up), "boom"))
-            self._mass((last, here), np.array([(x0 + x1) / 2, 0, geo.boom_z]), np.array([(x0 + x1) / 2, 0, geo.boom_z]), along((x0 + x1) / 2) * (x1 - x0), 0.0)
+            self._mass((last, here), np.array([(x0 + x1) / 2, 0, geo.boom_z(params)]), np.array([(x0 + x1) / 2, 0, geo.boom_z(params)]), along((x0 + x1) / 2) * (x1 - x0), 0.0)
             last = here
         tail = last
         self.tail = tail
         ### The tail: the adapter, and the panels from its sockets' mouths
         a, panel, h = geo.vtail_adapter(params), structure.vtail_panel(params, params["vtail_sheet_thickness"]), lambda s: float(geo.vtail_hinge_fraction(params, s / params["vtail_panel_span"]))
-        self._point(tail, np.array([(x_adapter + x_tail) / 2, 0, geo.boom_z]), float(a["mass"]) + hw.wear_tape_masses["tail"] + 2 * params["vtail_areal_density"] * h(0.0) * params["vtail_chords"][0] * float(a["tab_tip"] - a["tab_root"]) + along(x_tail) * (x_tail - x_adapter))
+        self._point(tail, np.array([(x_adapter + x_tail) / 2, 0, geo.boom_z(params)]), float(a["mass"]) + hw.wear_tape_masses["tail"] + 2 * params["vtail_areal_density"] * h(0.0) * params["vtail_chords"][0] * float(a["tab_tip"] - a["tab_root"]) + along(x_tail) * (x_tail - x_adapter))
         self.tail_slope = structure.helmbold(geo.vtail_aspect_ratio(params)) / (2 * np.pi)
         b_tail, mouth, moving = params["vtail_panel_span"], float(a["tab_tip"]), float(geo.vtail_moving_root(params))
         chord = lambda s: float(np.interp(s, np.asarray(geo.vtail_stations(params), float) * b_tail, geo.vtail_chords(params)))  # noqa: E731

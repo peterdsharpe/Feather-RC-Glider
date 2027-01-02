@@ -57,7 +57,7 @@ block_behind = 5.0  # From the rear screw's axis to the spar caps' front edge (j
 block_ahead = 5.5  # Of the rear screw's axis, solid (judged)
 block_flange = 1.0  # Of the flanges between its two solid ends, on the top and the bottom sheet (judged)
 carbon_room = (1.6, 0.2)  # At its rear edge, long and deep, for the root ribs' carbon strips over the spar caps (judged)
-front_screw_x = 0.075  # Over the root chord (judged: where the D-box is deep, behind the leading-edge strip)
+front_screw_x = hw.wing_mount_front_screw  # Over the root chord
 
 ### The pylon [mm]
 pylon_front = geo.wing_mount_front  # Of the root chord: its nose behind the wing's (judged)
@@ -66,6 +66,7 @@ pylon_wall = 0.8  # Two extrusion lines (judged)
 tail_edge = 2 * hw.print_wall_min * MM  # Of its rear edge: its two sides' outer lines, side by side (one line each from the flats on would save 0.13 g, 0.1 mm/s of sink, and dent)
 seat = 1.0  # Of its top, under the wing (judged)
 insert_wall = 1.8  # Of the post round each insert, from the seat down to the sleeve (judged)
+post_floor = 1.8  # Under each insert; below it a tall pylon is hollow there too (judged)
 passage_y = 3.0  # Of the pushrods' passages, either side of the plane of symmetry (judged: clear of the front insert)
 on_sleeve = (1.0, 1.6)  # Over the boom's axis, between which the sides, upright above, come in to the sleeve (judged: where its own side leans)
 glue_ring = 5.0  # Of the epoxy round the boom, along it, at each end of the sleeve, and none between: warmed, or cut round, it lets go (judged; `margins`)
@@ -74,8 +75,8 @@ pylon_slide = geo.wing_mount_slide * MM  # On the boom, either way, before it is
 ### Where thumb and finger hold it [mm]
 # The pylon's sides stand upright there, a wall outside the pushrods' passages (`half`), from `low` under the boom's axis to where they flare, `flare` high, to
 # the seat: straight sides do not squeeze out of the fingers, and the flare rests on them. A web from wall to wall takes the pinch, over the passages, between
-# `ahead` of the rear screw's axis and `behind` it; a ridge at each end of it says where, to the eye and the finger (all judged)
-hold = dict(half=passage_y + linkage_hole / 2 + pylon_wall, low=2.2, flare=4.5, ahead=10.0, behind=20.0, ridge=0.4)
+# `ahead` of the rear screw's axis and `behind` it, and in a tall pylon one or more over it, so that no side stands higher than `panel` between two; a ridge at each end of it says where, to the eye and the finger (all judged)
+hold = dict(half=passage_y + linkage_hole / 2 + pylon_wall, low=2.2, flare=4.5, ahead=10.0, behind=20.0, ridge=0.4, panel=6.0)
 pinch_force = 10.0  # [N] (judged: a firm one; a launch by hand pushes with 3 to 5, an audit, 2026-12-30)
 pinch_pad = (10.0, 12.0)  # Of a fingertip on the side, twice its mean pressure in its middle (judged)
 
@@ -88,11 +89,11 @@ nose_strike = dict(speed=5.0, stop=0.01)  # A nose-first arrival, stopped by the
 def layout(params: dict) -> dict:
     """Where the mount's parts are [mm]: x_front and x_rear of the screws, x_spar (the spar caps' middle in the plane of symmetry), cap
     (their width), x_nose, x_aft (where the wing's seat ends) and x_tail of the pylon, r_out of its sleeve, z_line of the passages'
-    axes, hold (x0, x1, z0, z1: the flat that the fingers have on each side) and the z_web of the web between them, z_tail of the top behind the seat, z_insert of each insert's top, insert, the longest of each screw's that stays clear of the boom, and of each screw its head's top, its length and the length as sold: z_head, length, sold."""
+    axes, hold (x0, x1, z0, z1: the flat that the fingers have on each side) and the z_web of the webs between them, over the passages and higher, z_tail of the top behind the seat, z_insert of each insert's top, insert, the longest of each screw's that stays clear of the boom, and of each screw its head's top, its length and the length as sold: z_head, length, sold."""
     from feather.cad import builtup
 
     root, brace = builtup.station(params, 0.0), builtup._brace(params)
-    c, z_boom = root.c, geo.boom_z * MM
+    c, z_boom = root.c, geo.boom_z(params) * MM
     x_spar = root.x_spar + brace["slope"] * brace["y0"]  # Where the dihedral puts the plane of symmetry
     x = dict(front=front_screw_x * c, rear=x_spar - root.cap_width / 2 - block_behind)
     x_nose = max(pylon_front * c, pod.shell_end(params) + 1.0)
@@ -101,7 +102,6 @@ def layout(params: dict) -> dict:
     out = dict(x_front=x["front"], x_rear=x["rear"], x_spar=x_spar, cap=root.cap_width, x_nose=x_nose, x_aft=x_spar + root.cap_width / 2 + 0.5,
                x_tail=x_tail, r_out=r_out, z_line=z_boom + float(onp.sqrt((r_out + linkage_hole / 2 + 0.1) ** 2 - passage_y**2)),
                z_head={}, z_seat={}, z_insert={}, insert={}, sold={}, length={})
-    out["z_web"] = out["z_line"] + linkage_hole / 2 + pylon_wall
     for k, s in screws.items():
         top, low = (float(root.to_half(onp.array([[x[k] - root.x_spar + root.xs, f(0.0, x[k] - root.x_spar + root.xs)]]))[0, 1])
                     for f in (root.z_upper, root.z_lower))
@@ -115,7 +115,19 @@ def layout(params: dict) -> dict:
     out["hold"] = (x["rear"] - hold["ahead"], x["rear"] + hold["behind"], z_boom - hold["low"], max(out["z_seat"].values()) + 2.0 - hold["flare"])
     x = onp.linspace(out["x_aft"], x_tail, 20) - root.x_spar + root.xs  # From the seat's end on no higher than the root ribs come down, in the plane of symmetry
     out["z_tail"] = float(root.to_half(onp.stack([x, root.z_lower(0.0, x)], 1))[:, 1].min()) / float(onp.cos(onp.radians(params["wing_dihedral"])))
+    web, roof = out["z_line"] + linkage_hole / 2 + pylon_wall, min(out["z_seat"]["rear"] - seat, out["z_tail"] - pylon_wall) + pylon_wall / 2
+    out["z_web"] = onp.linspace(web, roof, 1 + max(int(onp.ceil((roof - web) / (hold["panel"] + pylon_wall))), 1))[:-1].tolist()
     return out
+
+
+def tail_height(params: dict) -> tuple:
+    """(x, how high) [mm]: where the root's lower side, behind the mount, comes lowest, and there over the boom's skin, in the plane of symmetry: a check with a ruler that the wing stands at its angle on the boom."""
+    from feather.cad import builtup
+
+    root = builtup.station(params, 0.0)
+    x, z = root.to_half(root.outer_lower[root.outer_lower[:, 0] > root.x_cap_aft]).T
+    k = int(onp.argmin(z))
+    return float(x[k]), float(z[k] / onp.cos(onp.radians(params["wing_dihedral"]))) - geo.boom_z(params) * MM - boom_radius(params, x[k])
 
 
 def cut_text(m: dict, which: str) -> str:
@@ -167,7 +179,7 @@ def loads(params: dict, dive_speed: float = 10.0) -> dict:
 def twist_strength(params: dict, sleeve: float = wall) -> tuple:
     """The moment about the boom [N mm] that the pylon takes to its front ring of glue, and to its rear one, its sleeve `sleeve` [mm] thick between them: as tubes of thin walls (Bredt) at
     the shear strength, half the tensile, at the least section of each way: round the whole, and, with what the sides have left, round the strut's hollow over the sleeve."""
-    s, half, z_boom, out = layout(params), half_width(params), geo.boom_z * MM, []
+    s, half, z_boom, out = layout(params), half_width(params), geo.boom_z(params) * MM, []
     r, t = s["r_out"] - wall / 2, min(sleeve, pylon_wall)
     for x0, x1 in ((s["x_front"] + screws["front"]["insert"][0] / 2 + insert_wall, s["hold"][0]), (s["hold"][1], s["x_tail"] - glue_ring)):
         flows = []
@@ -204,8 +216,9 @@ def margins(params: dict, dive_speed: float = 10.0) -> list:
     brace = builtup._brace(params)
     tongue = 2 * block_half[1] * brace["height"]  # Of the block's glue on the brace [mm^2]
     glued = 2 * (2 * block_half[1] * block_ahead + block_half[0] * 2 * (s["x_rear"] - block_ahead - s["x_front"] + block_half[0]))  # On both sheets [mm^2]
-    # The pinch: the side wall between the sleeve and the web, held at both, under a fingertip's middle
-    bent = 2 * pinch_force / (pinch_pad[0] * pinch_pad[1]) * (s["z_web"] - pylon_wall / 2 - geo.boom_z * MM) ** 2 / 2 / pylon_wall**2 * 1e6  # [Pa]
+    # The pinch: the side wall between the sleeve and the web, or from web to web or roof, held at both, under a fingertip's middle
+    levels = [geo.boom_z(params) * MM + pylon_wall / 2, *s["z_web"], min(s["z_seat"]["rear"] - seat, s["z_tail"] - pylon_wall) + pylon_wall / 2]
+    bent = 2 * pinch_force / (pinch_pad[0] * pinch_pad[1]) * (max(onp.diff(levels)) - pylon_wall) ** 2 / 2 / pylon_wall**2 * 1e6  # [Pa]
     r = s["r_out"] - wall
     rings = 2 * onp.pi * r * 2 * glue_ring  # Of its glue on the boom [mm^2]
     rows = [
@@ -391,10 +404,10 @@ def seat_height(params: dict, x):
 def pylon(params: dict) -> cq.Workplane:
     """
     The pylon [mm], in LW-ASA: a hollow strut with walls of `pylon_wall`, a post round each insert, its top (`seat` thick) the wing's lower
-    surface from its nose to just behind the spar, and level from there to its upright rear edge, under the root ribs; the sleeve on the boom; the passages; the web between the fingers (`hold`).
+    surface from its nose to just behind the spar, and level from there to its upright rear edge, under the root ribs; the sleeve on the boom; the passages; the webs between the fingers (`hold`).
     It prints standing on its nose, without supports.
     """
-    s, z_boom = layout(params), geo.boom_z * MM
+    s, z_boom = layout(params), geo.boom_z(params) * MM
     X, top, low = _plan(params)
     wide = X[top > hold["half"] - 1e-6]
     bends = onp.array([wide[0], wide[-1]])  # Where the sides come to the fingers' flats
@@ -431,10 +444,12 @@ def pylon(params: dict) -> cq.Workplane:
     (x0, x1, z0, z1), x2 = s["hold"], float(onp.interp(-pylon_wall - tail_edge / 2, -top[X > s["x_spar"]], X[X > s["x_spar"]]))  # Up to where the sides meet
     after, before = (s[f"x_{k}"] + sign * (screws[k]["insert"][0] / 2 + insert_wall) for k, sign in (("front", 1), ("rear", -1)))  # The posts round the inserts
     pressed = s["x_rear"] - block_ahead  # The flare is solid where the wing's roll presses on it
-    web = _box(x0, x1, -20, 20, s["z_web"] - pylon_wall / 2, s["z_web"] + pylon_wall / 2)
-    for room in ((pylon_wall, after, pressed, seat), (pylon_wall, pressed, before, seat, 0), (pylon_wall, 2 * s["x_rear"] - before, s["x_aft"], seat, 0),
-                 (pylon_wall, s["x_aft"], x2, pylon_wall)):  # Nothing presses on its top behind the seat
-        body = body.cut(strut(*room).cut(sleeve).cut(web))
+    web = cq.Workplane().newObject([cq.Compound.makeCompound([_box(x0, x1, -20, 20, z - pylon_wall / 2, z + pylon_wall / 2).val() for z in s["z_web"]])])
+    floor = {k: z if (z := s["z_insert"][k] - s["insert"][k] - post_floor) - z_boom - s["r_out"] > 3.0 else -high for k in screws}  # Of each post; a low pylon's stand on the sleeve (judged: under 3 mm, a hollow is not worth its walls)
+    nose = s["x_nose"] + 1.5 * pylon_wall if floor["front"] > z_boom else after
+    for (*room, post), k in zip(((pylon_wall, nose, pressed, seat, 1, after), (pylon_wall, pressed, s["x_aft"], seat, 0, 2 * s["x_rear"] - before), (pylon_wall, s["x_aft"], x2, pylon_wall, 1, 0)), ("front", "rear", None)):
+        hollow = strut(*room).cut(sleeve).cut(web)  # Nothing presses on its top behind the seat
+        body = body.cut(hollow if k is None or post == room[1] else hollow.cut(_box(s["x_nose"] - 1 if k == "front" else before, post, -20, 20, floor[k], high)))
     body = body.union(sleeve)
     z2 = z_boom - s["r_out"] + 0.3  # Between the fingers the flat goes on round the sleeve
     corner = [(z_boom + on_sleeve[1], hold["half"]), (z0, hold["half"]), (z2, hold["half"] - z0 + z2)]
@@ -509,7 +524,7 @@ def tube_saddle(params: dict) -> cq.Workplane:
     """
     c = params["wing_chords"][0] * MM
     x0, x1 = saddle_x[0] * c, saddle_x[1] * c
-    z_boom = geo.boom_z * MM
+    z_boom = geo.boom_z(params) * MM
     r_out = boom_radius(params, x0) + clearance + wall
     z_peg = z_boom - r_out - peg_diameter / 2
     z_bottom = z_peg - peg_diameter / 2
@@ -553,7 +568,7 @@ def tube_saddle(params: dict) -> cq.Workplane:
 
 def _finish_wing_mount(params, saddle, bores, x0, x1, z_peg, r_out):
     """The saddle with its pegs, the passages for the pushrods, the boom's bore and the spar's (`bores`, or None)."""
-    z_boom = geo.boom_z * MM
+    z_boom = geo.boom_z(params) * MM
     s, t = saddle_width / 2, saddle_wall
     pegs = None
     for xp in (x0 + t / 2, x1 - t / 2):  # Through the front and rear ribs

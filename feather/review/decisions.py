@@ -177,9 +177,9 @@ def requirements(params: dict, perf: dict, built: dict | None = None) -> dict:
     import numpy as np
 
     from feather import design as d
+    from feather import constructions, structure
     from feather import geometry as geo
     from feather import hardware as hw
-    from feather import structure
 
     q, mm = perf, 1e3
     _, solved, s = optimum()
@@ -234,6 +234,8 @@ def requirements(params: dict, perf: dict, built: dict | None = None) -> dict:
         airfoil_surfaces_apart=L(A, "Upper and lower side apart", "> 0", "holds", "a section that can be cut", "physics"),
         wing_rib_tail_depth=L(A, "Depth of the rib tails’ balsa", f"≥ {mm * hw.rib_tail_depth_min:.1f} mm", f"{mm * hw.rib_tail_depth_min:.1f} mm at the tip", "the thinnest that the knife cuts", "judged", 0.04, "1.0 → 0.9 mm"),
         wing_caps_fit=L(A, "Room for the web between the spar caps", "≥ 0", "0 at the tip", "geometry", "physics", 0.1 / (0.05 * mm * params["wing_chords"][-1]), "0.1 mm less"),
+        boom_clearance=L(A, "The root’s trailing edge over the pushrods’ guides on the boom", f"≥ {mm * hw.wing_tail_room:.1f} mm", "—" if not built else f"{mm * float(np.min(constructions.root_over_boom(params)[0])):.1f} mm", "geometry", "physics", 0.1, "10% less"),
+        mount_screw=L(A, "The wing over the mount’s sleeve at its front screw", f"≥ {mm * hw.wing_front_seat:.1f} mm", "—" if not built else f"{mm * float(constructions.root_over_boom(params)[1]):.1f} mm", "geometry", "physics", 0.1, "10% less"),
         pod_clearance=L(A, "The pod ends ahead of the wing’s mount, with 10 mm to slide", "≥ 0", "—" if not built else f"{mm * least('pod_clearance'):.1f} mm to spare", "geometry", "physics", 0.01, "10 mm less"),
         root_joint=L(W, "Depth for the plate that joins the halves", "as its stress and glue ask", f"{abs(q['root_joint_spare_depth']) * mm:.2f} mm to spare", "ultimate load × 1.15 (CS 22.625) and a margin of 1.25", "rule", 0.1, "0.1 mm less"),
         wing_divergence=L(W, "Divergence speed, by strip theory", f"≥ {structure.DIVERGENCE_SPEED_RATIO * V_D:.1f} m/s", f"{V_D / (1 - q['wing_divergence_margin']) ** 0.5:.1f} m/s", "CS 22.629: 1.2 times the dive speed, and 3% for the method", "rule", 0.06, "1.2 → 1.16 V<sub>D</sub>"),
@@ -384,7 +386,7 @@ def _unknowns(p: dict, s) -> tuple:
     free = lambda key, asked=True: asked and key not in s.held  # noqa: E731
     sides = len(p["wing_airfoil_upper_weights"]), len(p["wing_airfoil_lower_weights"]) - 1
     groups = [
-        ("the wing’s outline", [("span", 1), ("dihedral", 1), ("sweep", 1), ("the chord at each rib", len(p["wing_chords"])), ("the twist at each rib but the root’s", len(p["wing_twists"]) - 1)]),
+        ("the wing’s outline", [("span", 1), ("dihedral", 1), ("sweep", 1), ("the chord at each rib", len(p["wing_chords"])), *([("the twist at each rib, the root’s being the wing’s angle on the boom", len(p["wing_twists"])), ("the boom’s height under the wing", 1)] if s.free_wing_angle else [("the twist at each rib but the root’s", len(p["wing_twists"]) - 1)])]),
         ("its airfoils", [(f"the shapes of the root’s and the tip’s section, each by {sides[0]} weights above, {sides[1]} below and one at the nose", 2 * (sum(sides) + 1))]),
         ("its structure", [("the spar’s place on the chord", 1), *([("the thickness of the rib caps", 1)] if free("rib_cap_thickness") else [])]),
         ("the tail", [("angle", 1), ("incidence", 1), *([("the chords of the fixed part and of the ruddervator at its root and tip", 4)] if len(_hinge(p)) > 1 else [("the chords at its root and tip", 2)]), ("the panels’ span", 1), ("two sizes of the printed adapter", 2), *([("the thickness of its core", 1)] if free("vtail_sheet_thickness") else []), *([("the ruddervators’ travel", 1)] if "vtail_travel" in p and free("vtail_travel") else []), *([("the horns’ length", 1)] if "horn_arm" in p and free("horn_arm") else [])]),
@@ -479,12 +481,14 @@ def pylon_tails(params: dict, perf: dict) -> dict:
     import aerosandbox as asb
     import numpy as np
 
+    from feather import design as d
     from feather import geometry as geo
     from feather import hardware as hw
+    from feather import mass
     from feather.cad import builtup, wing_mount
 
     s, half = wing_mount.layout(params), wing_mount.half_width(params)
-    low, high, x0, x1 = geo.boom_z * 1e3 + s["r_out"], s["z_tail"], s["x_aft"], s["x_tail"]
+    low, high, x0, x1 = geo.boom_z(params) * 1e3 + s["r_out"], s["z_tail"], s["x_aft"], s["x_tail"]
     z = np.linspace(low, high, 9)
     nu, out = asb.Atmosphere().kinematic_viscosity(), {}
     for name, end, top in (("upright", x1 + 0 * z, wing_mount.pylon_wall), ("sloping", x1 - (z - low) / (high - low) * (x1 - x0), wing_mount.seat)):
@@ -507,9 +511,9 @@ def pylon_tails(params: dict, perf: dict) -> dict:
     # 'rear' [N mm]: the twist that reaches its rear ring, as it is, and by the sleeve alone, as behind a slope
     load, ring = builtup.FITTING_FACTOR * wing_mount.loads(params, perf["dive_speed"])["roll"] * 1e3, np.pi * (s["r_out"] ** 2 - (s["r_out"] - 1e3 * hw.print_wall_min) ** 2)
     X = np.linspace(s["x_nose"], x0, 20)
-    return dict(out, seat=np.c_[X, wing_mount.seat_height(params, X)].tolist(), x_nose=s["x_nose"], x_tail=x1, x_spar=s["x_spar"], boom=[geo.boom_z * 1e3 - s["r_out"], low], top=high, sideslip=abs(perf["turn_sideslip"]),
+    return dict(out, seat=np.c_[X, wing_mount.seat_height(params, X)].tolist(), x_nose=s["x_nose"], x_tail=x1, x_spar=s["x_spar"], boom=[geo.boom_z(params) * 1e3 - s["r_out"], low], top=high, sideslip=abs(perf["turn_sideslip"]),
                 twisted=[sum(wing_mount.twist_strength(params, t)) / load for t in (wing_mount.wall, 1e3 * hw.print_wall_min)], thinner=ring * (x1 - s["x_nose"] - 2 * wing_mount.glue_ring) * 1e-6 * hw.lw_asa_density,
-                rear=[wing_mount.twist_strength(params)[1], np.pi * (s["r_out"] - wing_mount.wall / 2) ** 2 * wing_mount.wall * hw.lw_asa_strength * 1e-6], built=[1e3 * hw.wing_mount_mass, 1e4 * hw.exposed_drag_areas["wing_mount"]], modeled=1e4 * (hw.exposed_drag_areas["wing_mount"] + hw.wing_pylon_side_area * np.sin(np.radians(perf["turn_sideslip"])) ** 2),
+                rear=[wing_mount.twist_strength(params)[1], np.pi * (s["r_out"] - wing_mount.wall / 2) ** 2 * wing_mount.wall * hw.lw_asa_strength * 1e-6], built=[1e3 * float(mass.wing_mount(params).mass), 1e4 * float(d.exposed_drag_areas(params)["wing_mount"])], modeled=1e4 * float(d.exposed_drag_areas(params, perf["turn_sideslip"])["wing_mount"]),
                 sink_per_area=[0.5 * 1.225 * perf[k] ** 3 * 1e-4 / (perf["mass"] * hw.g) * 1e3 for k in ("speed", "turn_speed")])
 
 
@@ -596,7 +600,7 @@ def tail_map(params: dict, perf: dict, angles=(30, 32, 34, 36, 38, 40, 42, 46, 4
     top = int(np.argmax(perf["envelope_speeds"]))
 
     def torque(tail):  # Full rudder at the top of the envelope, about the boom [N m]
-        alone = asb.Airplane(wings=[tail], xyz_ref=[params["wing_chords"][0], 0, geo.boom_z], s_ref=1, c_ref=1, b_ref=1).with_control_deflections(deflections_deg=dict(Rudder=20.0))
+        alone = asb.Airplane(wings=[tail], xyz_ref=[params["wing_chords"][0], 0, geo.boom_z(params)], s_ref=1, c_ref=1, b_ref=1).with_control_deflections(deflections_deg=dict(Rudder=20.0))
         return abs(float(analysis(airplane=alone, op_point=asb.OperatingPoint(velocity=perf["envelope_speeds"][top], alpha_deg=perf["envelope_alphas"][top])).run()["M_g"][0]))
 
     def margin(tail, V, alpha, elevator, airplane):
@@ -676,10 +680,10 @@ def data(params: dict, perf: dict, page: dict, saved: dict | None) -> dict:
         solved={"mean_sink": (solved_perf["objective_sink_rate"] + solved_perf["turn_sink_rate"]) / 2, **{k: solved_perf[k] for k in kept if k in solved_perf}, **{k: solved[k] for k in ("x_nose", "x_tail", "vtail_dihedral", "vtail_incidence")}},
         forward=solved["x_nose"] - params["x_nose"], asked=dict(static_margin=settings.static_margin_min, turn_deflection=settings.turn_deflection_max),
         built=saved.get("built"), optimum=saved.get("optimum"), tail=saved.get("tail"), dihedral=saved.get("dihedral"), lines=_strip_lines(params, perf), boom_twist=_boom_twist(params, perf), pylon_tails=pylon_tails(params, perf),
-        z_cg=float(mass.z_cg), motor_z=geo.motor_z, boom_z=geo.boom_z, tail_arm=_tail_arm(params, perf), fin_effectiveness=float(structure.fin_effectiveness(params)), nose_radii=_nose_radii(params),
+        z_cg=float(mass.z_cg), motor_z=geo.motor_z(params), boom_z=geo.boom_z(params), tail_arm=_tail_arm(params, perf), fin_effectiveness=float(structure.fin_effectiveness(params)), nose_radii=_nose_radii(params),
         cell_per_100=hw.battery(dict(battery_capacity=360 + params["battery_capacity"]))["mass"] - hw.battery(params)["mass"],
         tail_lift=[_tail_lift(solved, solved_perf), _tail_lift(params, perf)], weight=perf["mass"] * hw.g,
-        drag_areas=dict(small=1e4 * (sum(hw.exposed_drag_areas.values()) + hw.pod_excrescence_drag_area + float(blades.folded_drag_area(params))), rigid_propeller=1e4 * hw.propeller_drag_area, folded=1e4 * float(blades.folded_drag_area(params))),
+        drag_areas=dict(small=1e4 * (float(d.exposed_drag_area(params)) + hw.pod_excrescence_drag_area + float(blades.folded_drag_area(params))), rigid_propeller=1e4 * hw.propeller_drag_area, folded=1e4 * float(blades.folded_drag_area(params))),
         films=[dict(t=t, mass=m, saved=(hw.mylar_films[constructions.settings_of(params).mylar] - m) * perf["mass_wing_covering"] / (hw.mylar_films[constructions.settings_of(params).mylar] + hw.mylar_adhesive_areal_density)) for t, m in hw.mylar_films.items()],
         tail_moment_of_twist=float(np.sin(np.radians(settings.boom_twist_max))), brace=dict(mass=hw.brace_density, alloy_strength=hw.brace_strength),
     )

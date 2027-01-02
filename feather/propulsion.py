@@ -170,7 +170,7 @@ def with_thrust_line(analysis, params: dict, mass_props, thrust):
         return analysis
     turn = geo.motor_turn(params)
     pull = [-thrust * turn[0, 0], -thrust * turn[2, 0]]  # Aft and up [N]
-    arm = [params["x_nose"] - mass_props.x_cg, geo.motor_z - mass_props.z_cg]
+    arm = [params["x_nose"] - mass_props.x_cg, geo.motor_z(params) - mass_props.z_cg]
 
     def under_power(airplane, op_point):
         air = analysis(airplane=airplane, op_point=op_point)

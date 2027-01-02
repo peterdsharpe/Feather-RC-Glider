@@ -56,7 +56,7 @@ def test_hinge_is_straight_and_unswept(name):
         if xsec.control_surfaces:
             assert xsec.control_surfaces[0].hinge_point == p["vtail_hinge_fraction"]
     direction = [0, float(np.cosd(p["vtail_dihedral"])), float(np.sind(p["vtail_dihedral"]))]
-    off_line = points - [p["x_tail"], 0, geo.boom_z] - onp.outer(points[:, 1] / direction[1], direction)
+    off_line = points - [p["x_tail"], 0, geo.boom_z(p)] - onp.outer(points[:, 1] / direction[1], direction)
     assert onp.abs(off_line).max() < 1e-5  # m: AeroSandbox turns each section in a frame of its own, to microns
 
 
@@ -186,9 +186,9 @@ def test_nothing_cuts_into_the_boom(name):
         for x in onp.linspace(-h * c, (1 - h) * c, 11):
             for z in (-0.5, 0.5):
                 point = onp.asarray(geo.vtail_point(p, s, x, z * float(geo.vtail_sheet_thickness(p))), dtype=float)
-                assert onp.hypot(point[1], point[2] - geo.boom_z) >= adapter["bore_radius"] - 1e-9
+                assert onp.hypot(point[1], point[2] - geo.boom_z(p)) >= adapter["bore_radius"] - 1e-9
     root = drawing.vtail_root_section(p)
-    assert onp.hypot(root[:, 1], root[:, 2] - geo.boom_z).min() > adapter["outer_radius"]
+    assert onp.hypot(root[:, 1], root[:, 2] - geo.boom_z(p)).min() > adapter["outer_radius"]
     perf = json.loads((folder(name) / f"{name}.performance.json").read_text())
     margins = structure.vtail_adapter_margins(p, 0.5 * structure.RHO * perf["dive_speed"] ** 2)
     was = adapter["tab_length"] / (adapter["tab_length"] + hw.ruddervator_gap / 2)  # Their sockets went on to the hinge
@@ -208,9 +208,9 @@ def test_pod_holds_the_cell(capacity_mAh):
     pod = {k: float(v) for k, v in geo.pod_size(p).items()}
     boom = float(geo.boom_diameters(p, 0.0)[0])
     assert pod["width"] >= max(W, hw.brick_size[1])
-    assert pod["z_bottom"] <= geo.boom_z - boom / 2 - hw.pod_slot_wall - hw.pod_shell_thickness + 1e-9
+    assert pod["z_bottom"] <= geo.boom_z(p) - boom / 2 - hw.pod_slot_wall - hw.pod_shell_thickness + 1e-9
     assert float(at["brick"][0]) >= boom / 2 + geo.pod_tray and float(at["shelf"]) - geo.pod_shelf > float(at["brick"][1]) and float(at["cell"][0]) == float(at["shelf"]) > float(at["pocket"]) > float(at["tray"])
-    assert pod["z_top"] >= geo.boom_z + float(at["cell"][0]) + max(cell[2] for cell in cells) + hw.pod_shell_thickness
+    assert pod["z_top"] >= geo.boom_z(p) + float(at["cell"][0]) + max(cell[2] for cell in cells) + hw.pod_shell_thickness
     assert float(geo.battery_x(p)) - float(hw.battery(p)["size"][0]) / 2 == pytest.approx(geo.battery_front)  # Whatever the cell, against the motor mount
     assert all(geo.battery_front + cell[0] + geo.battery_room <= pod["length"] + 1e-9 for cell in cells)
     assert geo.brick_x + hw.brick_size[0] / 2 <= pod["length"]
@@ -356,7 +356,7 @@ def test_sections_never_cross():
     for tab in (5e-3, 0.0875, 0.1, 0.2):
         q = {**p, "vtail_tab_depth": tab}
         vtail = geo.make_vtail(q)
-        along = [onp.hypot(x.xyz_le[1], x.xyz_le[2] - geo.boom_z) for x in vtail.xsecs]
+        along = [onp.hypot(x.xyz_le[1], x.xyz_le[2] - geo.boom_z(p)) for x in vtail.xsecs]
         assert along[1] <= float(geo.vtail_moving_root_limit(q)) + 2e-3 and along[1] < span * geo.vtail_stations(q)[1]
         assert onp.all(onp.diff([float(x.xyz_le[1]) for x in vtail.xsecs]) > 0)
         assert float(vtail.area()) == pytest.approx(float(geo.make_vtail(p).area()), rel=0.01)

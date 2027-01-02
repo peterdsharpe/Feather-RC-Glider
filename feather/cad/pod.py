@@ -196,17 +196,17 @@ def _box(x0, x1, y0, y1, z0, z1):
 
 def _boom_bore(params, x0, x1):
     """The hole for the boom between x0 and x1 [mm], at its largest diameter there, plus clearance."""
-    return _rod(x0 - 1, x1 + 1, 0, geo.boom_z * MM, boom_radius(params, x0) + clearance)
+    return _rod(x0 - 1, x1 + 1, 0, geo.boom_z(params) * MM, boom_radius(params, x0) + clearance)
 
 
 def motor_axis(params: dict):
     """The motor's axis: its (y, z) [mm], and x [mm] of its plate's front face (x_nose), about which it leans (`_leaning`)."""
-    return 0.0, geo.motor_z * MM, params["x_nose"] * MM
+    return 0.0, geo.motor_z(params) * MM, params["x_nose"] * MM
 
 
 def shaft_points(params: dict, points) -> onp.ndarray:
     """`points` (N, 3) [mm] drawn with the shaft along the boom's axis, where they are with the motor's lean."""
-    at = onp.array([params["x_nose"] * MM, 0.0, geo.motor_z * MM])
+    at = onp.array([params["x_nose"] * MM, 0.0, geo.motor_z(params) * MM])
     return at + (onp.asarray(points, dtype=float) - at) @ onp.asarray(geo.motor_turn(params)).T
 
 
@@ -221,7 +221,7 @@ def _leaning(params: dict, shape, turn=None):
     if onp.allclose(turn, onp.eye(3)):
         return shape
     m = onp.eye(4)
-    at = onp.array([params["x_nose"] * MM, 0.0, geo.motor_z * MM])
+    at = onp.array([params["x_nose"] * MM, 0.0, geo.motor_z(params) * MM])
     m[:3, :3], m[:3, 3] = turn, at - turn @ at
     moved = _transformed(shape, m)
     return cq.Workplane().add(moved) if isinstance(shape, cq.Workplane) else moved
@@ -257,8 +257,8 @@ def shell_section(params: dict, x: float, inset: float = 0.0, n: int = 48) -> li
     def surface(x, t, less=0.0):
         z, a, b, e = (float(v) for v in shell_curves(params, x))
         r = (onp.abs(onp.cos(t) / a) ** e + onp.abs(onp.sin(t) / b) ** e) ** (-1 / e) - less
-        flat = onp.stack([0 * t, r * onp.cos(t), z - geo.motor_z * MM + r * onp.sin(t)], axis=1)
-        return onp.array([x, 0.0, geo.motor_z * MM]) + flat @ _section_turns(params, x)[0].T
+        flat = onp.stack([0 * t, r * onp.cos(t), z - geo.motor_z(params) * MM + r * onp.sin(t)], axis=1)
+        return onp.array([x, 0.0, geo.motor_z(params) * MM]) + flat @ _section_turns(params, x)[0].T
 
     less = 0.0
     if inset:  # Square to the wall, which slopes: more across the boom than it is thick
@@ -271,22 +271,22 @@ def shell_section(params: dict, x: float, inset: float = 0.0, n: int = 48) -> li
 
 def shell_depth(params: dict, points, outset: float = 0.0) -> tuple:
     """For each of `points` (N, 3) [mm], the x of the shell's cross-section that it lies in, and under 1 where it is inside the outer surface, or `outset` [mm] outside it."""
-    p = onp.asarray(points, dtype=float) - [0.0, 0.0, geo.motor_z * MM]
+    p = onp.asarray(points, dtype=float) - [0.0, 0.0, geo.motor_z(params) * MM]
     x = p[:, 0].copy()
     for _ in range(12 if motor_lean(params) else 0):  # The section's plane through the point: it leans less, the further aft it is
         normal = _section_turns(params, x)[:, :, 0]
         x = p[:, 0] + (p[:, 1] * normal[:, 1] + p[:, 2] * normal[:, 2]) / normal[:, 0]
     flat = onp.einsum("ni,nij->nj", p - onp.stack([x, 0 * x, 0 * x], axis=1), _section_turns(params, x)) if motor_lean(params) else p
     z, a, b, e = shell_curves(params, x)
-    z = z - geo.motor_z * MM
+    z = z - geo.motor_z(params) * MM
     return x, onp.abs(flat[:, 1] / (a + outset)) ** e + onp.abs((flat[:, 2] - z) / (b + outset)) ** e
 
 
 def shell_height(params: dict, x: float, up: int) -> float:
     """z [mm] of the shell's outer surface at x [mm] on its top (`up` 1) or its bottom (-1), in the plane of symmetry."""
     high = onp.linspace(3.0, 40.0, 3701)
-    inside = shell_depth(params, onp.stack([0 * high + x, 0 * high, geo.motor_z * MM + up * high], axis=1))[1] < 1
-    return geo.motor_z * MM + up * float(high[inside][-1])
+    inside = shell_depth(params, onp.stack([0 * high + x, 0 * high, geo.motor_z(params) * MM + up * high], axis=1))[1] < 1
+    return geo.motor_z(params) * MM + up * float(high[inside][-1])
 
 
 def _loft(sections: list) -> cq.Solid:
@@ -338,7 +338,7 @@ def _surface_radius(params: dict, x, side_y: float, inset: float = 0.0):
     _, y, height = tail.rod_passage(params)
     t = onp.arctan2(height, y) + side_y / onp.hypot(y, height)
     z, a, b, e = shell_curves(params, x)
-    z = z - geo.boom_z * MM
+    z = z - geo.boom_z(params) * MM
     r = onp.linspace(0.5, 30, 1200)[:, None]
     inside = (onp.abs(r * onp.cos(t) / (a - inset)) ** e + onp.abs((r * onp.sin(t) - z) / (b - inset)) ** e) < 1
     return r[:, 0][onp.sum(inside, axis=0)]
@@ -367,7 +367,7 @@ def rod_exits(params: dict) -> cq.Workplane:
     outline = [((x1 - x0) / 2 * a, exit_width / 2 * b) for a, b in zip(r * onp.cos(t), r * onp.sin(t))]
     out = None
     for side in (1, -1):
-        plane = cq.Plane(origin=((x0 + x1) / 2, 0, geo.boom_z * MM), xDir=(1, 0, 0), normal=(0, side * y, height))
+        plane = cq.Plane(origin=((x0 + x1) / 2, 0, geo.boom_z(params) * MM), xDir=(1, 0, 0), normal=(0, side * y, height))
         hole = cq.Workplane(plane).spline(outline, periodic=True).close().extrude(20)
         out = hole if out is None else out.union(hole)
     return out
@@ -384,7 +384,7 @@ def parting_z(params: dict) -> float:
     z [mm] of the level plane along which the shell's halves part, `parting` over the boom's axis. The sides are so upright there that the lower half is no
     wider than 0.05 mm more round the brick: each half goes on and comes off straight up or down, past everything the shell holds.
     """
-    return geo.boom_z * MM + parting
+    return geo.boom_z(params) * MM + parting
 
 
 def _below_parting(params: dict, raised: float = 0.0) -> cq.Workplane:
@@ -436,7 +436,7 @@ def shell_screw_place(params: dict, up: int) -> tuple:
     """x and z [mm] of the head's face of the screw on top (`up` 1) or below (-1): through the shell into the motor mount's boss there, as far behind
     the leaning plate as on a straight one."""
     behind = motor_plate + mount_ring[1] + (5.5 if up > 0 else 3.2)  # On top its pad clear of the plate's rim and the bolts' heads, below of the boom's socket, for any lean to 12 deg
-    x = float(shaft_points(params, [(params["x_nose"] * MM + behind, 0.0, geo.motor_z * MM + up * geo.pod_front_radius * MM)])[0, 0])
+    x = float(shaft_points(params, [(params["x_nose"] * MM + behind, 0.0, geo.motor_z(params) * MM + up * geo.pod_front_radius * MM)])[0, 0])
     if not motor_lean(params):
         z, _, b, _ = shell_curves(params, x)
         return x, float(z + up * (b - 0.15))
@@ -530,7 +530,7 @@ def tab_x(params: dict) -> float:
 def belly_glass(params: dict) -> cq.Workplane:
     """The ply of glass on the belly's outside [mm], drawn `belly_drawn` thick, on which the airplane lands: under the shell's bottom half, behind its screw."""
     x0, x1 = params["x_nose"] * MM + 9.0, tail_cone_range(params)[0] - 0.5
-    return shell_wall_between(params, -belly_drawn, 0.0, x0, x1).intersect(_box(x0, x1, -40, 40, -100, geo.boom_z * MM - float(geo.pod_box(params)["bottom"]) * MM + belly_height))
+    return shell_wall_between(params, -belly_drawn, 0.0, x0, x1).intersect(_box(x0, x1, -40, 40, -100, geo.boom_z(params) * MM - float(geo.pod_box(params)["bottom"]) * MM + belly_height))
 
 
 def motor_plate_part(params: dict) -> cq.Workplane:
@@ -590,7 +590,7 @@ def motor_mount(params: dict) -> cq.Workplane:
     wrap of thread and one drop of CA, so that a twist breaks it out again.
     """
     _, z, x_nose = motor_axis(params)
-    z_boom, x_boom = geo.boom_z * MM, boom_front(params)
+    z_boom, x_boom = geo.boom_z(params) * MM, boom_front(params)
     x0, x1, x_stop = x_nose + motor_plate, x_boom + mount_socket, x_nose + geo.battery_front * MM
     r_bore = boom_radius(params, x_boom) + clearance
     r_socket, r_out = r_bore + wall, geo.pod_front_radius * MM - shell_wall
@@ -678,7 +678,7 @@ def avionics_layout(params: dict) -> dict:
     battery (the design's cell, `hardware.battery`) with its front against the motor mount, at the same heights as in
     `feather.mass`.
     """
-    x_nose, z_boom = params["x_nose"] * MM, geo.boom_z * MM
+    x_nose, z_boom = params["x_nose"] * MM, geo.boom_z(params) * MM
     at = geo.pod_levels(params)
     L, l = hw.brick_size[0] * MM, float(hw.battery(params)["size"][0]) * MM
     xb, x0 = x_nose + geo.brick_x * MM, x_nose + geo.battery_front * MM
@@ -692,7 +692,7 @@ def battery_bay(params: dict) -> dict:
     x1 = params["x_nose"] * MM + float(geo.pod_size(params)["length"]) * MM
     at = geo.pod_levels(params)
     behind = max(x1 + hatch_behind, x0 + velcro["patches"][-1][1] + 2 * well["deep"] + plug["size"][0] + well["bend"])  # However short the cell, the plugs' scoop is as long
-    return dict(x0=x0, x1=x1, shelf=(geo.boom_z + float(at["shelf"])) * MM, pocket=(geo.boom_z + float(at["pocket"])) * MM, hatch=(x0 - hatch_ahead, behind), sill=(geo.boom_z + float(at["sill"])) * MM, half=float(geo.pod_box(params)["half_width"]) * MM)
+    return dict(x0=x0, x1=x1, shelf=(geo.boom_z(params) + float(at["shelf"])) * MM, pocket=(geo.boom_z(params) + float(at["pocket"])) * MM, hatch=(x0 - hatch_ahead, behind), sill=(geo.boom_z(params) + float(at["sill"])) * MM, half=float(geo.pod_box(params)["half_width"]) * MM)
 
 
 def tray_range(params: dict) -> tuple:
@@ -788,7 +788,7 @@ def margins(params: dict) -> list:
     m, mass, cell = dsn.mass_props, float(dsn.mass_props_TOGW.mass), hw.battery(params)
     ahead = sum(float(m[k].mass) for k in ("motor", "motor_bolts", "propeller"))
     push, areas = float(cell["mass"]) * hit, [(b - a) * velcro["width"] * 1e-2 for a, b in velcro_patches(params)]  # [cm^2]
-    nose, rise = (mass - ahead) * hit, (geo.motor_z - geo.boom_z) * MM
+    nose, rise = (mass - ahead) * hit, (geo.motor_z(params) - geo.boom_z(params)) * MM
     r, r_out = boom_radius(params, boom_front(params)), boom_radius(params, boom_front(params)) + clearance + wall
     at = geo.pod_levels(params)
     # The mount's web where the hole for the leads is: two flanges, the thrust's line between them
@@ -815,7 +815,7 @@ def margins(params: dict) -> list:
 def antenna_path(params: dict) -> onp.ndarray:
     """The antenna's path [mm], all inside the shell, whose plastic the radio's waves pass: from the brick's rear left corner to the left wall, and straight aft along it, `antenna["inside"]` within its outer surface: as far
     from the boom and the rods, the cell and the plugs as the pod allows."""
-    x, z = avionics_layout(params)["brick"][1], geo.boom_z * MM + antenna["up"]
+    x, z = avionics_layout(params)["brick"][1], geo.boom_z(params) * MM + antenna["up"]
 
     def at(x):
         c, a, b, e = shell_curves(params, x)
@@ -857,7 +857,7 @@ def avionics_mount(params: dict) -> cq.Workplane:
     x0, x1 = tray_range(params)
     x_rear = x1 - tail.servo_stroke / 2 - 0.5  # Of the rear floor
     floor, w = bz0 - brick_tape, hw.brick_size[1] * MM / 2 + wall
-    z_boom, high = geo.boom_z * MM, bz1 + geo.pod_shelf_gap * MM
+    z_boom, high = geo.boom_z(params) * MM, bz1 + geo.pod_shelf_gap * MM
     r_bore = boom_radius(params, x0) + clearance
     out = _box(x0, x1, -w, w, floor - tray, high).cut(_box(x0 - 1, x1 + 1, wall - w, w - wall, floor, high + 1))
     for a, b in ((x0 + sleeve_collar, x_rear - sleeve_collar), (x_rear, x1 + 1)):
@@ -928,7 +928,7 @@ def boom_stock(params: dict) -> str:
 def boom(params: dict) -> cq.Shape:
     """The tapered carbon boom [mm] (`geometry.boom_diameters`), from the motor mount's socket to x_tail."""
     x0, x1 = boom_front(params), params["x_tail"] * MM
-    p, d = cq.Vector(x0, 0, geo.boom_z * MM), cq.Vector(1, 0, 0)
+    p, d = cq.Vector(x0, 0, geo.boom_z(params) * MM), cq.Vector(1, 0, 0)
     f = (x0 - params["x_nose"] * MM) / (x1 - params["x_nose"] * MM)
     (outer_front, inner_front), (outer_rear, inner_rear) = (geo.boom_diameters(params, a) for a in (f, 1.0))
     outer = cq.Solid.makeCone(outer_front * MM / 2, outer_rear * MM / 2, x1 - x0, p, d)

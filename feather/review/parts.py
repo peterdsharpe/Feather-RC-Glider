@@ -191,7 +191,7 @@ def data(params: dict, perf: dict, page: dict, saved: dict | None) -> dict:
     sealer, tabs = 1e-3 * pk["totals"]["sealer_g"], 1e-3 * (pk["totals"]["cad_as_cut_g"] - pk["totals"]["cad_flown_g"] + pk["totals"]["sealer_g"])
     at = lambda q: (q["x"], 0, q["z"])  # noqa: E731
     undrawn = [(sealer, at(by["wing_dbox"]["cad"])), (-tabs, at(by["wing_ribs"]["cad"])), (left["glue in the wing"], wing), (max(hw.wing_joint_mass[params["wing_construction"]] - brace, 0), (params["wing_chords"][0] / 2, 0, 0)),
-               (max(SMALL_PARTS - small, 0), (middle, 0, geo.boom_z)), (hw.wear_tape_masses["tail"], (params["x_tail"], 0, geo.boom_z)), (hw.wear_tape_masses["tips"], (tip, 0, by["wing_trailing_edge"]["z"])),
+               (max(SMALL_PARTS - small, 0), (middle, 0, geo.boom_z(params))), (hw.wear_tape_masses["tail"], (params["x_tail"], 0, geo.boom_z(params))), (hw.wear_tape_masses["tips"], (tip, 0, by["wing_trailing_edge"]["z"])),
                (pieces["vtail"][2][1] - sum(1e-3 * r["mass_total_g"] for _, r in flown if r["group"] == "hinge"), at(by["vtail"])), (max(by["linkages"]["mass"] - by["linkages"]["cad"]["mass"], 0), at(by["linkages"]["cad"]))]
     drawn = _sum([(q["cad"]["mass"], at(q["cad"])) for q in items if q["cad"]] + undrawn)
     balance = sequence.balance(params)

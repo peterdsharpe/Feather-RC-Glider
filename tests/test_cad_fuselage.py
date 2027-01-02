@@ -68,12 +68,12 @@ def _rectangle(y0, y1, z0, z1, n=20):
 def _contents(params, x_rel):
     """What the pod holds at x_rel [m] aft of x_nose, outlines in (y, z) [m], as feather/cad/pod.py builds them."""
     boom = geo.boom_diameters(params, 0.0)[0] / 2
-    c, wall, at = geo.pod_fit_clearance, hw.pod_slot_wall, {k: geo.boom_z + onp.array(v, dtype=float) for k, v in geo.pod_levels(params).items()}
+    c, wall, at = geo.pod_fit_clearance, hw.pod_slot_wall, {k: geo.boom_z(params) + onp.array(v, dtype=float) for k, v in geo.pod_levels(params).items()}
     out = []
     if geo.boom_front <= x_rel <= geo.brick_x + hw.brick_size[0] / 2:  # The motor mount's socket, then the tray's sleeves
-        out.append(_circle(0, geo.boom_z, boom + c + wall))
+        out.append(_circle(0, geo.boom_z(params), boom + c + wall))
     if x_rel <= 1.5e-3:  # The motor's plate
-        out.append(_circle(0, geo.motor_z, geo.pod_front_radius - hw.pod_shell_thickness - 0.1e-3))
+        out.append(_circle(0, geo.motor_z(params), geo.pod_front_radius - hw.pod_shell_thickness - 0.1e-3))
     for L, W, H in hw.battery(params)["shapes"]:  # Each kind of cell on its shelf
         if geo.battery_front <= x_rel <= geo.battery_front + L:
             out.append(_rectangle(-W / 2, W / 2, at["cell"][0], at["cell"][0] + H))
@@ -310,7 +310,7 @@ def test_wing_mount_holds_the_wing_at_its_spar_and_nowhere_else(name):
     film = m["x_spar"] + m["cap"] / 2 - builtup.FILM_GLUE_MARGIN  # The film's front edge on the spar caps
     for k, screw in wing_mount.screws.items():
         assert m[f"x_{k}"] + screw["head"][0] / 2 < film
-        assert m["z_head"][k] - m["length"][k] > geo.boom_z * 1e3 + m["r_out"] - 0.4  # Short of the sleeve
+        assert m["z_head"][k] - m["length"][k] > geo.boom_z(params) * 1e3 + m["r_out"] - 0.4  # Short of the sleeve
         engaged = min(m["z_insert"][k] - (m["z_head"][k] - m["length"][k]), m["insert"][k])  # One cut short of the boom has less than `screw_engagement`
         strips = onp.pi * 0.8 * screw["d"] * 0.5 * engaged * wing_mount.nylon_shear_strength  # Half of the cylinder at the thread's root
         assert strips > 1.5 * screw["area"] * wing_mount.nylon_strength, (k, engaged)  # The screw breaks before its thread strips
@@ -391,7 +391,7 @@ def test_the_mount_is_where_a_hand_holds_it(name):
     params = load(name)
     m = wing_mount.layout(params)
     mount, (x0, x1, z0, z1), half = pod.pod_parts(params)["wing_mount"][0].val(), m["hold"], wing_mount.hold["half"]
-    boom, low = geo.boom_z * 1e3, mount.BoundingBox().zmin
+    boom, low = geo.boom_z(params) * 1e3, mount.BoundingBox().zmin
     assert low == pytest.approx(boom - m["r_out"], abs=0.05) and low > boom - float(geo.pod_box(params)["bottom"]) * 1e3 + 0.3
     assert x1 - x0 >= 30 and z1 - z0 >= 9 and x0 > pod.shell_end(params) + wing_mount.pylon_slide + 20
     # Under the spar, ahead of the CG: two fingertips 16 mm across, their friction 0.5, keep it from tipping on its tail at a firm pinch
@@ -401,14 +401,56 @@ def test_the_mount_is_where_a_hand_holds_it(name):
         for side in (1, -1):
             outside = cq.Solid.makeBox(1.0, 1.0, z1 - z0 - 0.2, cq.Vector(x, half + 0.02 if side > 0 else -half - 1.02, z0 + 0.1))
             assert mount.intersect(outside).Volume() < 1e-3 and mount.distance(outside) < 0.05, (x, side)  # Flat, from end to end
-        web = cq.Solid.makeBox(1.0, 2 * half - 0.1, 0.2, cq.Vector(x, 0.05 - half, m["z_web"] - 0.1))
-        assert mount.intersect(web).Volume() > 0.98 * web.Volume(), x  # From wall to wall
+        for z in m["z_web"]:
+            web = cq.Solid.makeBox(1.0, 2 * half - 0.1, 0.2, cq.Vector(x, 0.05 - half, z - 0.1))
+            assert mount.intersect(web).Volume() > 0.98 * web.Volume(), (x, z)  # From wall to wall
     x = (m["x_rear"] + m["x_spar"]) / 2  # A fingertip that reaches 1 mm under the flat's lower edge: under the wing's skin
     st = __import__("feather.cad.builtup", fromlist=["station"]).station(params, half + 3.0)
     assert z1 - 10.5 - 16 < z0 and float(st.to_half(onp.array([[st.xs, st.z_lower(0.0, st.xs)]]))[0, 1]) > z1 + 1.5
     (row,) = [r for r in wing_mount.margins(params, 11.0) if "thumb" in r["case"]]
     assert row["load"] == pytest.approx(1.15 * 10.0) and row["margin"] > 1.5
     assert "HOLD" in sequence.hold_text(params).upper() and "NOT by the pod" in sequence.hold_text(params)
+
+
+@pytest.mark.parametrize("angle", (0.0, 2.0, 4.0))
+def test_a_nose_up_wing_stands_clear_of_the_boom(angle):
+    """At each angle of the wing on the boom, the boom as far below it as the model's requirements ask: nothing of the wing comes nearer to the guides, the rods or the boom than they say; the
+    mount is one sound solid that fits the wing and holds its loads; and it weighs, and stands as high in the air, as the model has it."""
+    from feather import constructions, mass
+    from feather.cad import builtup
+
+    base = load("feather")
+    params = {**base, "wing_twists": [t + angle for t in base["wing_twists"]], "vtail_incidence": base["vtail_incidence"] + angle, "motor_down": base["motor_down"] - angle}
+    over, seat = constructions.root_over_boom(params)
+    params["boom_drop"] = hw.boom_drop + float(max(hw.wing_tail_room - min(over), hw.wing_front_seat - seat))
+    over = constructions.root_over_boom(params)[0]
+    assert params["boom_drop"] == pytest.approx({0.0: 8.2e-3, 2.0: 13.2e-3, 4.0: 18.2e-3}[angle], abs=0.2e-3)
+    wing = {n: s for q in builtup.parts(params) if q.name.startswith(("rib_0", "rib_cap", "te_", "gusset", "spar_cap", "dihedral_brace")) for n, s in assembly.placed(params, q)}
+    wing = {n: s for n, s in wing.items() if s.BoundingBox().ymin < 15 and s.BoundingBox().ymax > -15}
+    shapes = {n: s for p in assembly.fuselage_parts(params) if p.name.startswith(("pushrod", "wing_mount", "root_block", "boom")) for n, s in assembly.placed(params, p)}
+    mount, block = shapes.pop("wing_mount"), shapes.pop("root_block")
+    least = {"pushrod_guide": hw.wing_tail_room, "pushrod_r": hw.wing_tail_room + 0.7e-3, "pushrod_l": hw.wing_tail_room + 0.7e-3, "boom": hw.wing_tail_room + 1.7e-3}
+    near = 1e3
+    for name, shape in shapes.items():
+        room = next((v for k, v in least.items() if name.startswith(k)), None)
+        if room is not None and shape.BoundingBox().xmin < 1e3 * params["wing_chords"][0]:
+            near = min(near, apart := min(q.distance(shape) for q in wing.values()))
+            assert apart > 1e3 * room - 0.2, (name, apart)
+    x, high = wing_mount.tail_height(params)
+    assert x > 1e3 * params["wing_chords"][0] - 6 and high == pytest.approx(1e3 * (min(over) + hw.pushrod_guide_height), abs=0.35)
+    # The mount
+    m = wing_mount.layout(params)
+    assert mount.isValid() and len(mount.Solids()) == 1 and mount.intersect(block).Volume() < 0.1 and max(mount.intersect(s).Volume() for s in wing.values() if _near(mount, s)) < 0.1
+    rows = wing_mount.margins(params, 11.0)
+    assert min(r["margin"] for r in rows) > 1.3 and min(r["margin"] for r in rows if "thumb" in r["case"]) > 1.5
+    assert m["length"] == m["sold"] and len(m["z_web"]) >= 2
+    weigh = [mount.Volume() * 1e-9 * hw.lw_asa_density, block.Volume() * 1e-9 * hw.lw_pla_density]  # [kg]
+    model = mass.wing_mount(params)
+    assert float(model.mass) == pytest.approx(sum(weigh), abs=0.16e-3)
+    assert float(model.z_cg) * 1e3 == pytest.approx((weigh[0] * mount.Center().z + weigh[1] * block.Center().z) / sum(weigh), abs=1.2)  # Of 3 g in 67: 0.05 mm of the airplane's
+    along = onp.linspace(m["x_nose"], m["x_tail"], 60)
+    top = onp.where(along > m["x_aft"], m["z_tail"], wing_mount.seat_height(params, along))
+    assert onp.mean(top) - 1e3 * geo.boom_z(params) - m["r_out"] == pytest.approx(1e3 * geo.wing_pylon_height(params) - 2.9, abs=0.4)  # Its height at the rear; the mean is as much lower at each angle
 
 
 CELLS = ((62.0, 10.5, 6.5), (65.0, 11.5, 7.0), (67.3, 11.8, 6.1), (52.0, 14.3, 6.4))  # [mm] Of 300 mAh, as sold (the third: BETAFPV's)
@@ -641,7 +683,7 @@ def test_the_motor_leans_with_all_that_is_square_to_it(design):
     params, parts, shapes = design
     lean = float(params.get("motor_down") or 0.0)
     assert pod.motor_lean(params) == pytest.approx(lean) and (lean == 9.0 or "motor_down" not in params)
-    at = onp.array([params["x_nose"] * 1e3, 0.0, geo.motor_z * 1e3])
+    at = onp.array([params["x_nose"] * 1e3, 0.0, geo.motor_z(params) * 1e3])
     ahead = -onp.asarray(geo.motor_turn(params))[:, 0]
     assert ahead == pytest.approx([-onp.cos(onp.radians(lean)), 0.0, -onp.sin(onp.radians(lean))])
     c = shapes["motor"].Center().toTuple() - at  # On the shaft
@@ -656,7 +698,7 @@ def test_the_motor_leans_with_all_that_is_square_to_it(design):
     assert shapes["motor_bolts"].distance(shapes["boom"]) > 0.3 and shapes["motor_bolts"].distance(shapes["motor_mount"]) > 0.2
     # The mass model has them where they are
     m = d.make_design(params).mass_props["motor"]
-    assert onp.linalg.norm(onp.cross(onp.array([m.x_cg, m.y_cg, m.z_cg], dtype=float) * 1e3 - at, ahead)) < 1e-6 and float(m.z_cg) <= geo.motor_z
+    assert onp.linalg.norm(onp.cross(onp.array([m.x_cg, m.y_cg, m.z_cg], dtype=float) * 1e3 - at, ahead)) < 1e-6 and float(m.z_cg) <= geo.motor_z(params)
 
 
 def test_the_shims_lean_the_shaft_any_way():
@@ -670,18 +712,18 @@ def test_the_shims_lean_the_shaft_any_way():
     for part, lean in zip(pod.shim_parts(params), pod.shims):
         s, r = part.shape, geo.pod_front_radius * 1e3 - pod.shell_wall - pod.plate_fit
         assert s.isValid() and len(s.Solids()) == 1 and s.BoundingBox().xmax == pytest.approx(x, abs=0.01)
-        thick = [s.intersect(cq.Solid.makeBox(20, 0.1, 40, cq.Vector(x - 20, y, geo.motor_z * 1e3 - 20))).BoundingBox().xlen for y in (-r + 0.3, r - 0.4)]
+        thick = [s.intersect(cq.Solid.makeBox(20, 0.1, 40, cq.Vector(x - 20, y, geo.motor_z(params) * 1e3 - 20))).BoundingBox().xlen for y in (-r + 0.3, r - 0.4)]
         assert onp.degrees(onp.arctan((thick[1] - thick[0]) / (2 * r - 0.7))) == pytest.approx(lean, abs=0.05) and min(thick) > 0.55
         grip = pod.plate_screw["length"] - pod.motor_plate - pod.shim_thickness(params, lean)[2]
         assert grip >= 3.0  # [mm] of thread in the mount, as `wing_mount.screw_engagement` asks of M2
-        turned = [s.rotate(cq.Vector(0, 0, geo.motor_z * 1e3), cq.Vector(1, 0, geo.motor_z * 1e3), 90 * k) for k in range(4)]
+        turned = [s.rotate(cq.Vector(0, 0, geo.motor_z(params) * 1e3), cq.Vector(1, 0, geo.motor_z(params) * 1e3), 90 * k) for k in range(4)]
         for t in turned:  # The mount's ring under it all round, the screws' holes open
             for side in (1, -1):
-                screw = cq.Solid.makeCylinder(1.0, 30, cq.Vector(x - 20, side * pod.plate_screw_y, geo.motor_z * 1e3), cq.Vector(1, 0, 0))
+                screw = cq.Solid.makeCylinder(1.0, 30, cq.Vector(x - 20, side * pod.plate_screw_y, geo.motor_z(params) * 1e3), cq.Vector(1, 0, 0))
                 assert t.intersect(screw).Volume() < 1e-6
         assert part.frame == "own" and part.printed and part.mass() < 0.15e-3
         # A C: a lead in its middle leaves it through the gap, on the thin side; whole all round but there, and by the ears of both screws
-        z, a = geo.motor_z * 1e3, onp.radians(225)
+        z, a = geo.motor_z(params) * 1e3, onp.radians(225)
         path = lambda d_, angle: cq.Solid.makeBox(20, r + 5, d_, cq.Vector(x - 15, 0, z - d_ / 2)).rotate(cq.Vector(0, 0, z), cq.Vector(1, 0, z), angle)  # noqa: E731
         assert s.intersect(path(2.5, onp.degrees(a))).Volume() < 1e-6 and 2.5 > 2 * 1.2
         assert all(s.intersect(path(0.5, angle)).Volume() > 0.05 for angle in range(0, 360, 15) if abs(angle - 225) > 14 and angle % 90)
@@ -699,7 +741,7 @@ def test_the_blades_are_twisted_to_their_pitch():
     blade = pod._blade(params)
     x_pin, chords = pod.pin_x(params), {}
     for r in (20.0, 23.6, 28.0, 35.0, 42.0, 49.0):
-        cut = blade.intersect(cq.Solid.makeBox(60, 0.02, 60, cq.Vector(x_pin - 30, r - 0.01, geo.motor_z * 1e3 - 30)))
+        cut = blade.intersect(cq.Solid.makeBox(60, 0.02, 60, cq.Vector(x_pin - 30, r - 0.01, geo.motor_z(params) * 1e3 - 30)))
         p = onp.array([v.toTuple() for v in cut.tessellate(0.01)[0]])[:, [0, 2]]
         apart = onp.linalg.norm(p[:, None] - p[None], axis=2)
         a, b = p[onp.array(onp.unravel_index(apart.argmax(), apart.shape))]

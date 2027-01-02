@@ -1336,7 +1336,7 @@ def sheet_pod(params, perf, ctx):
     if x_cut < x_end:
         zr = (root[2].min() - 3, root[1].max() + 3)
         page.line(Q([[x_cut, zr[0]], [x_cut, zr[1]]]), lw=THIN, ls=(0, (6, 2)), zorder=6)
-        page.text(Q([x_cut, geo.boom_z * MM - 7]) + [-0.03, 0], f"view broken: the\nroot chord runs\non to x {root[0][-1]:.1f}"
+        page.text(Q([x_cut, geo.boom_z(params) * MM - 7]) + [-0.03, 0], f"view broken: the\nroot chord runs\non to x {root[0][-1]:.1f}"
                   + ("" if cg_in_view else f";\nthe CG lies beyond it, at x {x_cg:.1f}, z {z_cg:.1f}"),
                   ha="right", va="top", size=FONT - 1, zorder=8, bbox=dict(fc="w", ec="none", pad=0.5))
     lay = pod.avionics_layout(params)
@@ -1382,7 +1382,7 @@ def sheet_pod(params, perf, ctx):
     fixed = [Q([x, 0])[0] for x in (x_nose, 0.0, *([x_cg] if cg_in_view else []), a, bay["x1"], x_shell[1])]
     _balloons(page, [(low, label) for _, _, low, label in shown[half:]], y_low - 0.35, x_text, y_list - 1.4 * LINE * half, first=half + 1, clear=fixed)
     drop = Q([0, z_low])[1] - y_low + 0.55  # The dimensions go under that row
-    zm = geo.motor_z * MM
+    zm = geo.motor_z(params) * MM
     on_shaft = lambda points: Q(pod.shaft_points(params, [(x_nose + a, 0, zm + b) for a, b in points])[:, [0, 2]])  # From the plate, along the shaft and across it  # noqa: E731
     long, r = hw.motor_length * MM, hw.motor_diameter * MM / 2
     page.polygon(on_shaft([(-long, -r), (0, -r), (0, r), (-long, r)]), lw=THIN, fill="#cccccc", zorder=4)
@@ -1415,7 +1415,7 @@ def sheet_pod(params, perf, ctx):
             ["CG x, z", f"{x_cg:.1f}, {z_cg:.1f}"],
             *([["motor's shaft: down in front / to the right; shims, either way", f"{params['motor_down']:g} / {params.get('motor_right') or 0:g} deg; " + " and ".join(f"{v:g}" for v in pod.shims) + " deg"]]
               if params.get("motor_down") is not None else []),
-            ["hatch's opening: x; long; over the boom's axis", f"{bay['hatch'][0]:.1f} .. {bay['hatch'][1]:.1f}; {bay['hatch'][1] - bay['hatch'][0]:.1f}; {bay['sill'] - geo.boom_z * MM:.1f}"],
+            ["hatch's opening: x; long; over the boom's axis", f"{bay['hatch'][0]:.1f} .. {bay['hatch'][1]:.1f}; {bay['hatch'][1] - bay['hatch'][0]:.1f}; {bay['sill'] - geo.boom_z(params) * MM:.1f}"],
             ["neutral point x; static margin, at the design speed", f"{perf['x_np'] * MM:.1f}; {perf['static_margin']:.1%} MAC"]]
     _table(page, (EDGE, page.bottom + LINE * (len(rows) + 1)), ["pod", "mm"], rows)
     srows = [[f"S{k + 1}", f"{xq:.1f}", f"{xq - xs_[0][0]:.1f}", f"{zq:.1f}", f"{wq:.1f}", f"{hq:.1f}", f"{e:g}"]
