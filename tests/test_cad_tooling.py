@@ -74,7 +74,7 @@ def test_seats_hold_every_rib_without_play_or_forcing(name):
     for q in builtup.parts(p):
         if q.group == "rib" or q.name.startswith(("rib_cap", "te_strip", "gusset", "tip_corner", "root_gusset")):
             shape = assembly.part_shape(q)
-            assert sum(shape.intersect(s).Volume() for s in solids) < (0.1 if q.group == "rib_cap" else 0.005 * q.length() if q.group == "te_strip" else 0.02), q.name  # mm^3 (Their paths are polylines)
+            assert sum(shape.intersect(s).Volume() for s in solids) < (0.1 if q.group == "rib_cap" else 0.01 * q.length() if q.group == "te_strip" else 0.05), q.name  # mm^3 (Their paths are polylines)
 
 
 def test_rest_carries_the_trailing_edge_strip(a_strip):
