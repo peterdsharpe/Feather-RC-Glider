@@ -1407,7 +1407,7 @@ def _problem(
             # tail's size solved again on feather, a straight taper is worth 0 to 0.2 mm/s of 236. It adds 4% to the panels' lift
             # slope in pitch (AeroBuildup: -1%), but takes 1 to 3% off that in yaw, which sizes the tail (`roll_control`)
             requirements["vtail_taper"] = p["vtail_chords"][-1] <= p["vtail_chords"][0]
-            # At the tip the ruddervator still holds its half of the hinge's tape, the bevel and the sanded rear, and the fixed part its half and the rounded front
+            # At the tip the ruddervator still holds its half of the hinge's tape, the bevel and the sanded rear, and the fixed part its rounded front, with its half of the tape partly on that
             if geo.has_sheet_tail(p):
                 rear, front = geo.vtail_least_chords(p)
                 fixed = np.ones(geo.vtail_n_stations) * geo.vtail_hinge_fraction(p) * p["vtail_chords"]

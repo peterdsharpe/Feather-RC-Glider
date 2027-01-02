@@ -271,6 +271,24 @@ def test_the_core_thins_to_the_tip_with_a_flat_outer_face(feather):
         assert np.interp(x, top[:, 0], top[:, 2]) - nose[:, 2].min() - half == pytest.approx(half * (1 - (1 - share) ** 2) ** 0.5, abs=0.06)
 
 
+@pytest.mark.parametrize("nose", [None, 6e-3])
+def test_the_narrowest_fixed_part_holds_its_nose_and_half_the_tape(nose):
+    """As narrow at the tip as `geometry.vtail_least_chords` lets it: the nose ends ahead of the hinge, and the tape's front edge lies within 0.1 mm of the flat."""
+    params = {**d.load_params(Path(__file__).resolve().parents[1] / "designs/feather.json"), **EDGES, "vtail_nose_length": nose}
+    params = {k: v for k, v in params.items() if v is not None}
+    strip = float(geo.vtail_least_chords(params)[1])
+    assert strip < 7e-3
+    fixed = np.array([36e-3, strip]) @ [1 - _ETA, _ETA]
+    params.update(vtail_chords=(fixed + 0.024).tolist(), vtail_hinge_fraction=(fixed / (fixed + 0.024)).tolist())
+    hinge, tip = float(tail.hinge_x(params)), tail.formed_sections(params, "fixed", "outer")[-1]
+    face = tip[tip[:, 2] <= tail.hinge_z(params) + 1.01 * np.ptp(tip[:, 2]) / 2]  # The outer skin's own face
+    face = face[np.argsort(face[:, 0])]
+    low = np.array([face[np.isclose(face[:, 0], x), 2].min() for x in np.unique(face[:, 0].round(6))])
+    assert hinge - tip[:, 0].min() < 1e3 * strip and np.interp(hinge - hw.vtail_hinge_tape_width * 500, np.unique(face[:, 0].round(6)), low) - tail.hinge_z(params) < 0.1
+    nose_end = tail.formed_sections(params, "fixed", "core")[-1]
+    assert nose_end[:19, 0].max() < nose_end[-1, 0]
+
+
 def test_a_panel_of_unequal_edges_is_the_model_s():
     """A panel whose hinge stands at another fraction of each chord: its two parts as cut against the model's, in outline, area, mass and its balance, and the hinge where the model turns it."""
     params = {**d.load_params(Path(__file__).resolve().parents[1] / "designs/feather.json"), **EDGES}
