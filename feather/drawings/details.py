@@ -948,7 +948,7 @@ def _glass_sheet(params, layers, y) -> list:
                 line.set_clip_path(patch)
         page.line(T(part.marks[0]), color="k", lw=dr.THIN, zorder=4)
         page.dimension(T(low), T(low + [w, 0]), -0.15, f"{w:.0f}", text_side=1)
-        page.text(at + [0, s * h + 0.1], f"The cloth of the {q['face']} sheet, right half, threads at 45 deg to the spar, full size in templates/. Inner line: the sheet's edge. Cloth outside it, {builtup.GLASS_MARGIN:.0f} mm, is trimmed off; the outer end, at rib {q['end']:02d}, is cut to length.", weight="bold")
+        page.text(at + [0, s * h + 0.1], f"The cloth of the {q['face']} sheet, right half, seen from inside the wing, threads at 45 deg to the spar, full size in templates/. Inner line: the sheet's edge. Cloth outside it, {builtup.GLASS_MARGIN:.0f} mm, is trimmed off; the outer end, at rib {q['end']:02d}, is cut to length.", weight="bold")
     rows = [[q["face"], f"{q['cloth']:.2f}", f"{q['resin']:.1f}", f"{q['wet']:.2f}", f"{q['gain']:.2f}", f"{q['most']:.2f}"] for q in budget]
     dr._table(page, (dr.EDGE + 0.3, 1.25 + up), ["sheet, a half", "cloth, cut", "epoxy to mix", "cloth and epoxy, blotted", "the sheet gains, trimmed", "at most"], rows, title="What to weigh [g]")
     return [page]

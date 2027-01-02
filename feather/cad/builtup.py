@@ -1651,7 +1651,9 @@ def _ply_bands(params, ys, upper) -> list:
 def _ply(params, side, y1) -> FlatPart:
     """The glass on the D-box's sheet of a `side` from the root to y1 [mm], cut flat as the sheet is: its mark is the sheet's edge, `GLASS_MARGIN` inside the cloth's but at the outer end, which is cut to length."""
     glass, name = hw.vtail_skins["glass"], "top" if side == "upper" else "bottom"
-    net, rows, _ = _develop(params, 0.0, y1, side, "dbox")
+    net, _, _ = _develop(params, 0.0, y1, side, "dbox")
+    if side == "lower":  # As the sheet lies on it, its outer face down: seen from inside the wing. (`_develop` has the spar's edge on the same side for both sheets, and so the top one so)
+        net = _ccw(net * [1.0, -1.0])
     a, b = (net[np.argmax(net @ [1.0, sign * 0.5])] for sign in (-1, 1))  # The corners of its outer end, and the room beyond, where no cloth goes
     along = (b - a) / np.linalg.norm(b - a)
     beyond = np.array([a - 99 * along, b + 99 * along, b + 99 * along + [99.0, 0.0], a - 99 * along + [99.0, 0.0]])
@@ -1659,7 +1661,7 @@ def _ply(params, side, y1) -> FlatPart:
     t = glass["thickness"] * MM
     part = FlatPart(name=f"dbox_ply_{name}", group="dbox_ply", material="glass", thickness=t, density=hw.dbox_ply_areal_density / glass["thickness"], outline=outline, grain=(0.5**0.5, 0.5**0.5),
                     marks=[np.vstack([net, net[:1]])], mean_thickness=t * abs(_area(net)) / abs(_area(outline)), placement=None,
-                    label=f"glass on the D-box's {name} sheet, y 0-{y1:.0f} mm, threads at 45 deg to the spar: the mark is the sheet's edge, {GLASS_MARGIN:.0f} mm of cloth outside it to trim off, none at the outer end")
+                    label=f"glass on the D-box's {name} sheet, y 0-{y1:.0f} mm, threads at 45 deg to the spar, seen from inside the wing, as the sheet is laid on it: the mark is the sheet's edge, {GLASS_MARGIN:.0f} mm of cloth outside it to trim off, none at the outer end")
     part.formed = _ply_bands(params, _sheet_stations(params, 0.0, y1), side == "upper")
     part.cut_by = _screw_holes(params, side)
     return part

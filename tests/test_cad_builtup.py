@@ -566,6 +566,10 @@ def test_glass_on_the_sheets():
         assert b._area(net) == pytest.approx(sum(np.linalg.norm(np.cross(s - q, t - r), axis=1).sum() / 2 for q, r, s, t in quads), rel=3e-4)
         off = _distance_to_polyline(ply.outline, ply.marks[0])
         assert off.max() < 1.8 * b.GLASS_MARGIN and np.sum(off < 0.01) == 0 and np.ptp(ply.outline[:, 0]) - np.ptp(net[:, 0]) < 2.5 * b.GLASS_MARGIN
+        # Seen from inside the wing, root on the left: the spar's edge, the straight one, is above on the top sheet's and below on the bottom one's
+        ends = [net[np.abs(net[:, 0] - u) < 25, 1] for u in (100.0, 500.0)]
+        straight, slanted = ((v.max(), v.min()) if face == "top" else (v.min(), v.max()) for v in ends)
+        assert abs(ends[0].max() - ends[1].max() if face == "top" else ends[0].min() - ends[1].min()) < 0.3 < abs(straight[1] - slanted[1])
         far = net[np.argsort(net[:, 0])[-1]]
         assert ply.outline[:, 0].max() - far[0] < 3.0  # No cloth beyond the rib but for the slant of its end
         assert _inside(net, ply.outline, 0.02).all()

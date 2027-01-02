@@ -295,7 +295,7 @@ def _glass_coupons(params) -> list:
     stretch = load * hw.g * long / (2.24 * glass["shear_modulus"] * glass["thickness"] * wide / MM)
     square = 0.1**2 * 1e3
     return [f"Glass coupon, with the tail's first skins: glass a 100 x 100 mm offcut of the D-box's sheet as the D-box's steps say. Pass: it gains {square * hw.dbox_ply_areal_density:.2f} g, {square * hw.dbox_ply_most:.2f} at most.",
-            "Bend that coupon round a 50 mm tube, glass outside, then inside. Pass: nothing lifts, cracks or turns white.",
+            "Bend that coupon round a 50 mm tube, glass outside, then inside. Scuff it, and iron a strip of the wing's film on it with its adhesive. Pass: nothing lifts, cracks or turns white, and the film tears before it peels.",
             f"From the same batch, a strip of the cloth alone, threads along it, cured on film and trimmed to {wide:.0f} mm wide. Hang 200 g on it, make two marks {long:.0f} mm apart, and add {load:g} kg. Pass: they part by {stretch:.1f} mm at most."]
 
 
@@ -314,6 +314,7 @@ def _glass_steps(params, sheets) -> dict:
             ("Lay it back in the cradle, glass down, its front edge against the shelf." if face == "bottom" else "Lay release film on the frame, and the sheet back on it, glass up, its front edge over the shelf.")
             + f" On it 10 mm of soft foam and {heavy:.1f} kg of sandbags, evenly. Overnight, or 24 h if the hardener is slow.",
             f"Peel the film off, trim the cloth flush with the sheet, a new blade. Pass: the sheet gained {q['gain']:.1f} g, {q['most']:.1f} at most. Heavier, or dry and white in places: make another. Nothing is glued yet.",
+            "Warm the glassed sheet, lying free, for 6 h at 50 C, such as in an oven on its lowest, and let it rest a day. What the epoxy shrinks now cannot twist the wing later. Not in the jig, which softens.",
             *(["Scuff the glass's rear 5 mm with 240 paper, dull and no more: the film's adhesive goes there."] if face == "top" else []),
         ]
     if out["bottom"] and out["top"]:
