@@ -104,7 +104,7 @@ def boom_z(params: dict):
 
 
 def wing_pylon_height(params: dict):
-    """Of the pylon's strut from its sleeve to the wing [m]: on the mean of its length as good as the same at any angle of the wing, which turns about the spar."""
+    """Of the pylon's strut from its sleeve to the wing [m], at its rear end with the wing level. The mean along it is 2.9 mm less, within 0.3 mm at any angle of the wing, which turns about the spar."""
     return hw.wing_pylon_height + (-boom_z(params) - hw.boom_drop)
 
 

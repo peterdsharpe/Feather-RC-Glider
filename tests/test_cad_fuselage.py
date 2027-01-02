@@ -450,7 +450,7 @@ def test_a_nose_up_wing_stands_clear_of_the_boom(angle):
     assert float(model.z_cg) * 1e3 == pytest.approx((weigh[0] * mount.Center().z + weigh[1] * block.Center().z) / sum(weigh), abs=1.2)  # Of 3 g in 67: 0.05 mm of the airplane's
     along = onp.linspace(m["x_nose"], m["x_tail"], 60)
     top = onp.where(along > m["x_aft"], m["z_tail"], wing_mount.seat_height(params, along))
-    assert onp.mean(top) - 1e3 * geo.boom_z(params) - m["r_out"] == pytest.approx(1e3 * geo.wing_pylon_height(params), abs=2.2)
+    assert onp.mean(top) - 1e3 * geo.boom_z(params) - m["r_out"] == pytest.approx(1e3 * geo.wing_pylon_height(params) - 2.9, abs=0.4)  # Its height at the rear; the mean is as much lower at each angle
 
 
 CELLS = ((62.0, 10.5, 6.5), (65.0, 11.5, 7.0), (67.3, 11.8, 6.1), (52.0, 14.3, 6.4))  # [mm] Of 300 mAh, as sold (the third: BETAFPV's)
