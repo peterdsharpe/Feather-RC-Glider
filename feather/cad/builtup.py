@@ -2147,7 +2147,6 @@ def mass_reasons(params) -> dict:
     hs = _half_span(params)
     n_ribs = len(rib_stations(params))
     s_model = float(params["rib_spacing"]) * MM
-    b = _build(params)
     why = dict(
         spar_cap="the caps end in the canted plane of symmetry; and a layer above the "
                  f"first ends sooner where it would leave the web less than {DEPTH_MIN} mm",
@@ -2161,9 +2160,7 @@ def mass_reasons(params) -> dict:
             + ("the leading-edge strip's seat, " if sv.construction in ("A", "A'") else "")
             + "the web and brace, the caps' notches, the sheet and rib caps over its edges and the trailing-edge "
               "strip's zone, which the model's solid section counts",
-        riblet=f"{riblets_per_bay(params)} stations a bay against the model's smooth count, one "
-               "under each sheet, each from the leading-edge strip to the caps' front edge where the model's run the "
-               "whole nose arc, top and bottom",
+        riblet=f"{riblets_per_bay(params)} a bay against the model's smooth count, each cut round the web and the caps",
         rib_cap=f"{n_ribs} ribs a half against {hs / s_model:.1f} (as the ribs), each onto the trailing-edge strip where the model's runs the whole aft length"
                 + ("; and the tops run on along the noses, with a joint strip under each bottom one, which the model does not have" if sv.construction in ("A", "A'") else ""),
         film="the covered area: from the caps' aft edge (the model's: the spar line) to the trailing edge",
