@@ -1176,8 +1176,8 @@ def _root_tongue(params, brace) -> tuple:
     A tongue of the D-box's top sheet, or on H a fillet (`_root_fillet`). The film is glued to it: over a hole there it would sag, and it reads as a gap."""
     gusset, root, g = _root_gusset(params, brace), station(params, 0.0), _dihedral(params)
     a, b = (gusset.placement @ [u, 0.0, 0.0, 1.0] for u in (gusset.outline[:, 0].min(), gusset.outline[:, 0].max()))
-    y0 = root.t_rib / np.cos(g) + root.to_half(np.array([root.xs, root.z_upper(0.0, root.xs)]))[1] * np.tan(g) + 1.2  # Clear of the root rib, and of the screw's head beside it
-    y0 = max(y0, hw.rib_cap_width * MM + 1.2)  # And of its cap
+    y0 = root.t_rib / np.cos(g) + root.to_half(np.array([root.xs, root.z_upper(0.0, root.xs)]))[1] * np.tan(g) + 0.1  # Clear of the root rib
+    y0 = max(y0, hw.rib_cap_width * MM + 0.1)  # And of its cap
     slope = (b[0] - a[0]) / (b[1] - a[1])
 
     def aft(y):
@@ -1187,7 +1187,7 @@ def _root_tongue(params, brace) -> tuple:
         st = station(params, y)
         return aft(y) - float(st.to_half(np.array([st.x_cap_aft, 0.0]))[0])
 
-    y0, y1 = y0 + 1.0, b[1]  # (It widens over the last of these)
+    y1 = b[1]
     if spare(y1) < 0:  # The gusset's aft face passes under the sheet's edge
         y1 = y0 + (y1 - y0) * spare(y0) / (spare(y0) - spare(y1))
     return y0, y1, aft
@@ -1620,7 +1620,7 @@ def _sheet_rows(params, ys, side, kind, tongue=None):
 def _sheet_stations(params, y0, y1, step=25.0, tongue=None):
     """Stations for a sheet from y0 to y1 [mm]: the planform's breaks and ribs within, the ends of its `tongue`, and at most `step` apart."""
     hs = _half_span(params)
-    ys = np.r_[y0, y1, geo.wing_breaks(params) * hs, rib_stations(params), () if tongue is None else (tongue[0] - 1.0, *tongue[:2])]  # (Its step is aslant: a square corner tears)
+    ys = np.r_[y0, y1, geo.wing_breaks(params) * hs, rib_stations(params), () if tongue is None else (tongue[0] - 0.2, *tongue[:2])]
     ys = np.unique(np.round(ys[(ys >= y0) & (ys <= y1)], 6))
     out = [ys[0]]
     for b in ys[1:]:
