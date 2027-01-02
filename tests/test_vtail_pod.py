@@ -143,7 +143,7 @@ def test_the_aerodynamics_of_unequal_edges(fixed, moving):
         found = []
         for hinge in (changed["vtail_hinge_fraction"], 0.5):
             p = {**skinned, **changed, "vtail_hinge_fraction": hinge, "vtail_incidence": 0.0}
-            airplane = asb.Airplane(wings=[geo.make_vtail(p)], xyz_ref=[p["x_tail"], 0, geo.boom_z], s_ref=1, c_ref=1, b_ref=1)
+            airplane = asb.Airplane(wings=[geo.make_vtail(p)], xyz_ref=[p["x_tail"], 0, geo.boom_z(p)], s_ref=1, c_ref=1, b_ref=1)
 
             def loads(alpha=0.0, beta=0.0, **deflections):
                 flown = airplane.with_control_deflections(deflections_deg=deflections) if deflections else airplane

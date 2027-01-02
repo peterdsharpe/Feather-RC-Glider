@@ -45,7 +45,7 @@ def test_a_boom_farther_below_the_wing():
     a, b = (d.make_design(p) for p in (params, low))
     moved = lambda design: [design.airplane.fuselages[0].xsecs[0].xyz_c[2], design.airplane.fuselages[0].xsecs[-1].xyz_c[2], design.vtail.xsecs[0].xyz_le[2], *(design.mass_props[k].z_cg for k in ("motor", "battery", "boom", "vtail"))]  # noqa: E731
     assert all(float(x - y) == pytest.approx(10e-3, abs=1e-9) for x, y in zip(moved(a), moved(b)))
-    assert float(mass.wing_mount(params).mass) == hw.wing_mount_mass and float(b.mass_props_TOGW.mass - a.mass_props_TOGW.mass) == pytest.approx(0.72e-3, abs=1e-5)
+    assert float(mass.wing_mount(params).mass) == pytest.approx(hw.wing_mount_mass, abs=1e-6) and float(b.mass_props_TOGW.mass - a.mass_props_TOGW.mass) == pytest.approx(0.72e-3, abs=1e-5)
     more = [1e4 * (d.exposed_drag_area(low, beta) - d.exposed_drag_area(params, beta)) for beta in (0.0, 10.0)]
     assert 0.25 < more[0] < 0.4 and 0.6 < more[1] - more[0] < 0.9  # [cm^2]
 
