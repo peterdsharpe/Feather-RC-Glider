@@ -637,6 +637,7 @@ def test_build_sequence_of_a_glassed_box(tmp_path):
         assert f"gained {top['gain']:.1f} g, {top['most']:.1f} at most" in steps["D-box and ribs"][weigh[-1]]
         ctx = dict(parts=builtup.parts(q), sheets={}, standin=False)
         pages = details.sheet_jig_section(q, None, ctx)
+        pages[1].fig.canvas.draw()  # Its texts take their places
         assert [page.title for page in pages] == ["Tooling: section through the jig", "Tooling: glass on the D-box"] and not text_overlaps(pages[1].fig)
     assert not any("lass coupon" in s for s in bare["Trial pieces"]) and any("swings to and fro" in s for s in bare["Trial pieces"])
 
