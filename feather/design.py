@@ -418,7 +418,7 @@ class Settings:
     points_per_hour: float = 0.0  # Of his hands-on work on the wing
     points_per_span: float = 0.0  # Per m: a smaller wing goes through doors and into a car
     points_for_height: float = 0.0  # Per unit of ln(height climbed on one charge): each doubling is worth the same, so more counts less and less
-    points_for_divergence: float = 0.0  # Per unit of ln(the speed at which the wing twists off / the one required), at first ...
+    points_for_divergence: float = 0.0  # Per unit of ln(the speed at which the wing twists off in the bad case, `structure.BAD_CASE`, over V_D), at first ...
     divergence_enough: float = 0.22  # ... and then less, over about this much of it: in all never more than the two's product
     points_for_trim: float = 0.0  # Per deg^2 of elevator between the straight glide and the design turn, at about the same speed
 
@@ -539,7 +539,7 @@ class Settings:
     wing_sweep_bounds: tuple = (-20.0, 30.0)  # Of the planform's straight line [deg]: wide, so that never binds
     free_sweep: bool = True  # The sweep free between those bounds, or held at the start's
     free_wing_angle: bool = False  # The wing's angle on the boom (its root's twist) and its height over it (`boom_drop`) free, or held at the start's
-    divergence_requirement: bool = True  # The wing's torsional divergence held to 1.2 V_D
+    divergence_requirement: bool = True  # The wing's torsional divergence held to 1.2 V_D, and in the bad case to V_D
 
     ### A minor preference for ease of build, in points
     ballast_penalty: float = 1.0  # Per gram of ballast
@@ -1228,6 +1228,11 @@ def _problem(
     ### The objective, in points (`Settings`): 100 times a logarithm, so that a point is 1%, whatever the airplane's size
     total_ascent = usable_charge / (climb_drain / climb_rate + hw.avionics_current / sink_rate)
     wing_divergence_margin = structure.divergence_margin(wing_structure, wing_lift_slope, aeroelastic_q)
+    with structure.balsa_moduli(structure.BAD_CASE["balsa"]):
+        soft_wing = wing_structure_of(p)
+    # At V_D, the dynamic pressure over that at which the wing twists off in the bad case
+    bad_case = 1 - structure.divergence_margin(soft_wing, wing_lift_slope, aeroelastic_q / structure.AEROELASTIC_MARGIN**2, structure.BAD_CASE["lift_ahead"])
+    bad_case_ratio = np.softmax(bad_case, 1e-3, softness=1e-3)
     # The straight glide nearest in speed to the design turn's, about 1.25 times the design point's (the load factor, and the turn's own optimum)
     beside_turn = min([(1.0, design_point), *zip(settings.speed_ratios, envelope), *zip(extra_ratios, polar)], key=lambda q: abs(q[0] - 1.25))[1]
     points = dict(
@@ -1236,9 +1241,8 @@ def _problem(
         hours=settings.points_per_hour * build_hours,
         span=settings.points_per_span * p["span"],
         height=-settings.points_for_height * np.log(np.softmax(total_ascent, 50.0, softness=5.0) / HEIGHT_REFERENCE),
-        # (1 - the margin) is the required dynamic pressure over that of divergence: its square root the ratio of the speeds
-        divergence=-settings.points_for_divergence * settings.divergence_enough * (
-            1 - np.softmax(1 - wing_divergence_margin, 1e-3, softness=1e-3) ** (0.5 / settings.divergence_enough)),
+        # The square root of the ratio is that of the speeds
+        divergence=-settings.points_for_divergence * settings.divergence_enough * (1 - bad_case_ratio ** (0.5 / settings.divergence_enough)),
         trim=settings.points_for_trim * (turn.deflections_deg["Elevator"] - beside_turn.deflections_deg["Elevator"]) ** 2,
         ballast=settings.ballast_penalty * p["ballast_mass"] / 1e-3,
     )
@@ -1426,6 +1430,7 @@ def _problem(
         if settings.divergence_requirement:
             requirements["wing_divergence"] = structure.divergence_margin(
                 wing_structure, wing_lift_slope, structure.DIVERGENCE_SPEED_RATIO**2 * aeroelastic_q) >= 0
+            requirements["wing_divergence_bad_case"] = bad_case <= 1
         requirements["boom_twist"] = boom_twist <= settings.boom_twist_max
         if foam_wing:
             # Of the root's airfoil and the tip's: between them, the bulge and the thickness, linear in the surfaces, hold
@@ -1522,6 +1527,7 @@ def _problem(
         tail_confidence=design_point.aero["wing_aero_components"][1].analysis_confidence,
         dive_speed=dive_speed,
         wing_divergence_margin=wing_divergence_margin,
+        never_exceed_speed=dive_speed / bad_case_ratio**0.5 / structure.AEROELASTIC_MARGIN,  # [m/s], by strip theory
         tail_reversal_speed=(2 * tail_reversal_q / structure.RHO) ** 0.5,
         tail_divergence_margin=tail_divergence_margin,
         vtail_sheet_loads=vtail_sheet_loads,

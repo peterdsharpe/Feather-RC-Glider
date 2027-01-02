@@ -123,7 +123,7 @@
 
   const SHORT = {
     LD: 'Glide ratio at 2 V₀', static_margin: 'Static margin', speed_margin: 'Speed stability', rudder_pitch: 'Pitch from rudder', roll_control: 'Roll by rudder', spiral: 'Spiral', stall_progression: 'Stall begins inboard', turn_deflection: 'Throw in the turn',
-    turn_sideslip: 'Sideslip in the turn', confidence: 'NeuralFoil’s confidence', leading_edge_radius: 'Nose radius', pod_clearance: 'Pod ahead of the wing', boom_clearance: 'Trailing edge over the boom', mount_screw: 'Wing over its front screw', boom_length: 'Length of the boom', boom_twist: 'Twist of the boom', vtail_aspect_ratio_max: 'Aspect ratio of the tail', wing_divergence: 'Wing divergence', wing_caps_fit: 'Spar’s depth at the tip',
+    turn_sideslip: 'Sideslip in the turn', confidence: 'NeuralFoil’s confidence', leading_edge_radius: 'Nose radius', pod_clearance: 'Pod ahead of the wing', boom_clearance: 'Trailing edge over the boom', mount_screw: 'Wing over its front screw', boom_length: 'Length of the boom', boom_twist: 'Twist of the boom', vtail_aspect_ratio_max: 'Aspect ratio of the tail', wing_divergence: 'Wing divergence', wing_divergence_bad_case: 'Divergence of a soft wing', wing_caps_fit: 'Spar’s depth at the tip',
   };
   const priced = () => Object.entries(SHORT).map(([k, name]) => ({ k, name, q: held[k] })).filter(x => x.q && ok(x.q.price)).sort((a, b) => b.q.price - a.q.price);
   const lower = x => (/^NeuralFoil/.test(x) ? x : x.replace(/^./, c => c.toLowerCase()));

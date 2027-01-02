@@ -238,7 +238,8 @@ def requirements(params: dict, perf: dict, built: dict | None = None) -> dict:
         mount_screw=L(A, "The wing over the mount’s sleeve at its front screw", f"≥ {mm * hw.wing_front_seat:.1f} mm", "—" if not built else f"{mm * float(constructions.root_over_boom(params)[1]):.1f} mm", "geometry", "physics", 0.1, "10% less"),
         pod_clearance=L(A, "The pod ends ahead of the wing’s mount, with 10 mm to slide", "≥ 0", "—" if not built else f"{mm * least('pod_clearance'):.1f} mm to spare", "geometry", "physics", 0.01, "10 mm less"),
         root_joint=L(W, "Depth for the plate that joins the halves", "as its stress and glue ask", f"{abs(q['root_joint_spare_depth']) * mm:.2f} mm to spare", "ultimate load × 1.15 (CS 22.625) and a margin of 1.25", "rule", 0.1, "0.1 mm less"),
-        wing_divergence=L(W, "Divergence speed, by strip theory", f"≥ {structure.DIVERGENCE_SPEED_RATIO * V_D:.1f} m/s", f"{V_D / (1 - q['wing_divergence_margin']) ** 0.5:.1f} m/s", "CS 22.629: 1.2 times the dive speed, and 3% for the method", "rule", 0.06, "1.2 → 1.16 V<sub>D</sub>"),
+        wing_divergence=L(W, "Divergence speed, by strip theory", f"≥ {structure.DIVERGENCE_SPEED_RATIO * V_D:.1f} m/s", "none" if q["wing_divergence_margin"] > 0.95 else f"{V_D / (1 - q['wing_divergence_margin']) ** 0.5:.1f} m/s", "CS 22.629: 1.2 times the dive speed, and 3% for the method", "rule", 0.06, "1.2 → 1.16 V<sub>D</sub>"),
+        wing_divergence_bad_case=L(W, "The same with balsa 25% softer and the lift 3% of the chord ahead", f"≥ {q['dive_speed']:.1f} m/s", f"{structure.AEROELASTIC_MARGIN * q['never_exceed_speed']:.1f} m/s" if "never_exceed_speed" in q else "—", "the dive speed; over 1.2, it is the speed never to exceed", "judged"),
         wing_dbox_shear_buckling=L(W, "D-box sheet in shear at the dive speed", "no buckling", used("wing_dbox_shear_buckling"), "its stiffness is counted up to there", "physics"),
         wing_dbox_buckling_1g=L(W, "D-box sheet in compression", "no buckling at 1 g", used("wing_dbox_buckling_1g"), "its stiffness is counted there", "physics"),
         wing_cap_compressive_strength=L(W, "Spar caps in compression", pull, used("wing_cap_compressive_strength"), "CS 22.337 and 22.303", "rule"),
@@ -346,13 +347,14 @@ def objective(perf: dict) -> dict:
     import numpy as np
 
     import optimize
-    from feather import constructions
+    from feather import constructions, structure
     from feather import design as d
 
     p, q, own = optimum()
     earlier = not in_points(q)
     s = optimize.WING_A if earlier else own
-    faster = (1 - perf["wing_divergence_margin"]) ** -0.5  # The divergence speed over the one required
+    # The divergence speed in the bad case over the dive speed; or, in a design from before, the sound wing's over the one required
+    faster = structure.AEROELASTIC_MARGIN * perf["never_exceed_speed"] / perf["dive_speed"] if "never_exceed_speed" in perf else (1 - perf["wing_divergence_margin"]) ** -0.5
     gained = lambda ratio: -s.points_for_divergence * s.divergence_enough * (1 - ratio ** (-1 / s.divergence_enough))  # noqa: E731
     V = {1.0: (perf["speed"], perf["sink_rate"], perf["elevator"])}
     for k in ("envelope", "polar"):

@@ -37,7 +37,8 @@ SETTINGS = d.Settings(variant="clean_sheet")  # The requirements, with the V-tai
 # - 3 points a meter of span: he likes about 1.50 m, and doors do. On a curve this flat that is enough to choose; if the models move it, so be it.
 # - 5 points for each factor e of height per charge: 200 m is "a little low", 400 "would be nice", 500 "a nice point to shoot for"; and he left
 #   3.4 mm/s (1.4 points) for 165 m, which asks for 3.5 to 4.4.
-# - 2.5 points for each factor e of divergence speed over the one required, and ever less past a quarter more: he gave 0.6 mm/s for 20%.
+# - 2.5 points for each factor e of divergence speed over the dive speed, in the bad case (`structure.BAD_CASE`), and ever less past a quarter more: he gave 0.6 mm/s for 20%,
+#   and a speed never to exceed of 6.6 m/s, which is that speed over 1.2, "feels too low for realistic flying" (2027-01-02): hence the limit there, too.
 # - 0.005 points per square degree that the elevator moves between the straight glide and the turn: "we want this to be small" (judged).
 # Handling has limits below, not points: they act, and he gave 5 to 10 mm/s (2 to 4 points) for all of it together.
 RATIOS = (0.9, 1.0, 1.1, 1.25, 1.4, 1.55, 1.7, 2.0)

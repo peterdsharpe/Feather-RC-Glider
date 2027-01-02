@@ -27,6 +27,8 @@ The lift is spread along the span as Schrenk's approximation says, for the torqu
     [CS22] EASA, CS-22, "Sailplanes and Powered Sailplanes", Amendment 3, 2021.
 """
 
+import contextlib
+
 import aerosandbox.numpy as np
 from scipy.optimize import brentq
 
@@ -41,6 +43,9 @@ AEROELASTIC_MARGIN = 1.2  # On V_D [CS 22.629]
 # (`analysis.structures.wing_aeroelasticity`), by 0.4% to 3.6% on six of round 17's wings, but by 9% on a washed-out one. So it is no
 # bound: check each final design by the vortex lattice
 DIVERGENCE_SPEED_RATIO = 1.03
+# What a wing may turn out to be: a quarter softer balsa, along its grain and in shear, and the lift 3% of the chord farther ahead, as far as the page's own static margin moves from speed to
+# speed (judged). Both at once it must not twist off before V_D, and the speed never to exceed is that of this case over `AEROELASTIC_MARGIN`
+BAD_CASE = dict(balsa=0.75, lift_ahead=0.03)
 RHO = 1.225  # Sea-level air [kg/m^3]
 # The spar of an optimized wing runs from the root to this fraction of the half-span, where the wing is
 # still deep enough for the thinnest tube; beyond, the wing's own structure carries the little moment left.
@@ -504,20 +509,21 @@ def ultimate_stresses(ws: dict, weight):
     )
 
 
-def _twist_of_twist(ws: dict, lift_slope, local_twist):
+def _twist_of_twist(ws: dict, lift_slope, local_twist, lift_ahead=0.0):
     """
     The elastic twist [rad, nose-up, in the flow's direction] at the stations, per Pa of dynamic pressure, under the
     lift that a twist `local_twist` [rad] makes by strip theory, at the quarter chord, with the root clamped. The spar,
     swept by ws["wing_sweep"], turns the wing by its torsion, and, bending up, turns a swept-back wing nose-down (and
-    one swept forward nose-up) by the sine of the sweep. (Of A and A', as `flexibility` has it.)
+    one swept forward nose-up) by the sine of the sweep. (Of A and A', as `flexibility` has it.) `lift_ahead`: how much farther ahead the lift acts [chords].
     """
     if "shear_center_x_over_c" in ws:
-        return np.dot(_twist_per_lift(ws), lift_slope * ws["chord"] * local_twist)
+        load = lift_slope * ws["chord"] * local_twist
+        return np.dot(_twist_per_lift(ws), load) + np.dot(_flexibility_of(ws)["twist_torque"], lift_ahead * ws["chord"] * load)
     from_tip, from_root = _cumulative_matrices(ws["eta"])
     L, sweep = ws["half_span"], ws["wing_sweep"]
     load = lift_slope * ws["chord"] * local_twist
     # About the spar: an arm shorter by cos(sweep), along a length longer by its inverse
-    torsion = L * np.dot(from_root, L * np.dot(from_tip, load * (ws["spar_x_over_c"] - 0.25) * ws["chord"]) / ws["GJ"])
+    torsion = L * np.dot(from_root, L * np.dot(from_tip, load * (ws["spar_x_over_c"] - 0.25 + lift_ahead) * ws["chord"]) / ws["GJ"])
     # Its slope along the spar: the moment's arm and the length that it bends are both longer
     slope = L * np.dot(from_root, L**2 * np.dot(from_tip, np.dot(from_tip, load)) / ws["EI"]) / np.cosd(sweep) ** 2
     return np.cosd(sweep) * torsion - np.sind(sweep) * slope
@@ -526,7 +532,18 @@ def _twist_of_twist(ws: dict, lift_slope, local_twist):
 DIVERGENCE_ITERATIONS = 6
 
 
-def divergence_margin(ws: dict, lift_slope, dynamic_pressure):
+@contextlib.contextmanager
+def balsa_moduli(share: float):
+    """All that is built inside has balsa of `share` times the moduli that the model takes."""
+    kept = hw.balsa_youngs_modulus, hw.balsa_shear_modulus
+    hw.balsa_youngs_modulus, hw.balsa_shear_modulus = (share * k for k in kept)
+    try:
+        yield
+    finally:
+        hw.balsa_youngs_modulus, hw.balsa_shear_modulus = kept
+
+
+def divergence_margin(ws: dict, lift_slope, dynamic_pressure, lift_ahead=0.0):
     """
     1 less the twist that a twist makes (`_twist_of_twist`) over itself at `dynamic_pressure` [Pa], in the mode that
     grows the most: >= 0 where the wing does not diverge, and over 1 where the twist undoes itself, as with the spar
@@ -539,8 +556,8 @@ def divergence_margin(ws: dict, lift_slope, dynamic_pressure):
     """
     mode = np.sin(np.pi * ws["eta"] / 2)
     for _ in range(DIVERGENCE_ITERATIONS):
-        mode = dynamic_pressure * _twist_of_twist(ws, lift_slope, mode)
-    grown = dynamic_pressure * _twist_of_twist(ws, lift_slope, mode)
+        mode = dynamic_pressure * _twist_of_twist(ws, lift_slope, mode, lift_ahead)
+    grown = dynamic_pressure * _twist_of_twist(ws, lift_slope, mode, lift_ahead)
     return 1 - np.sum(mode * grown) / (np.sum(mode**2) + 1e-60)  # (With the spar at the quarter chord, the mode is 0)
 
 

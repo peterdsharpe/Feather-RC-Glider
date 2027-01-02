@@ -927,3 +927,15 @@ def test_curvature_of_both_sides():
     for side, is_lower in ((upper, False), (lower, True)):
         y = lambda q: onp.interp(q, side[:, 0], side[:, 1])  # noqa: B023, E731
         assert onp.ravel(geo.upper_curvature(airfoil, x, lower=is_lower)) == pytest.approx((y(x + h) - 2 * y(x) + y(x - h)) / h**2, rel=0.03, abs=0.01)
+
+
+def test_bad_case_divergence():
+    """A wing of softer balsa whose lift acts farther ahead twists off sooner, each by itself and more so together; and nothing is left changed."""
+    ws, slope = cs.wing_structure(A_GENTLE), 5.0
+    speed = lambda w, ahead=0.0: float(1 - st.divergence_margin(w, slope, 1.0, ahead)) ** -0.5  # noqa: E731
+    modulus = hw.balsa_shear_modulus
+    with st.balsa_moduli(st.BAD_CASE["balsa"]):
+        soft = cs.wing_structure(A_GENTLE)
+    assert hw.balsa_shear_modulus == modulus
+    ahead = st.BAD_CASE["lift_ahead"]
+    assert speed(soft, ahead) < min(speed(soft), speed(ws, ahead)) and max(speed(soft), speed(ws, ahead)) < speed(ws)

@@ -691,17 +691,13 @@ def wing_aeroelasticity(dsn: d.Design, condition: dict, lift_ahead: float = 0.0)
     )
 
 
-BAD_CASE = dict(balsa=0.75, lift_ahead=0.03)  # A quarter softer balsa, along its grain and in shear, and the lift 3% of the chord farther ahead, as far as the page's own static margin moves from speed to speed (judged)
+BAD_CASE = structure.BAD_CASE
 
 
 def divergence_speed(dsn: d.Design, condition: dict, balsa: float = 1.0, lift_ahead: float = 0.0) -> float:
     """The wing's divergence speed [m/s] (`wing_aeroelasticity`) with `balsa` times the moduli that the model takes, and its lift `lift_ahead` [chords] farther ahead."""
-    kept = hw.balsa_youngs_modulus, hw.balsa_shear_modulus
-    hw.balsa_youngs_modulus, hw.balsa_shear_modulus = (balsa * k for k in kept)
-    try:
+    with structure.balsa_moduli(balsa):
         return wing_aeroelasticity(dsn, condition, lift_ahead=lift_ahead)["divergence_speed"]
-    finally:
-        hw.balsa_youngs_modulus, hw.balsa_shear_modulus = kept
 
 
 def dive_twist(dsn: d.Design, perf: dict) -> dict:
