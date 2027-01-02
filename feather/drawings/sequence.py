@@ -231,8 +231,9 @@ def _trials(params, sheets, perf=None) -> list:
     out = []
     if built_up:
         web = nesting.code([p for p in builtup.parts(params) if p.name.startswith("web_") and hasattr(p, "outline")][-1].name)
-        first, last = (nesting.code(p.name) for p in [p for p in builtup.parts(params) if p.group == "riblet"][::max(len(builtup.riblet_stations(params)) - 1, 1)][:2])
-        out += [f"Make a trial cut before any mat, the rest hidden in Design Space: rib 1 with a second tail (R01N, R01T, SR01T) in spare 1/{round(0.0254 / sv.rib_sheet)} in sheet, the first riblet and the last ({first} and {last}) in 1/{round(0.0254 / sv.riblet_sheet)} in, and the shallowest web piece ({web}) in 1/{round(0.0254 / sv.web_sheet)} in. Pass: no piece is crushed, torn or snapped.",
+        riblets = [nesting.code(p.name) for p in builtup.parts(params) if p.group == "riblet"]
+        riblets = f", {' and '.join(dict.fromkeys(riblets[::len(riblets) - 1 or 1]))} in 1/{round(0.0254 / sv.riblet_sheet)} in" if riblets else ""
+        out += [f"Make a trial cut before any mat, the rest hidden in Design Space: rib 1 with a second tail (R01N, R01T, SR01T) in spare 1/{round(0.0254 / sv.rib_sheet)} in sheet{riblets}, and the shallowest web piece ({web}) in 1/{round(0.0254 / sv.web_sheet)} in. Pass: no piece is crushed, torn or snapped.",
                 "If they fail, fit a new blade, tape the sheet's whole back, and use more passes.",
                 "If they fail again, cut by hand: the ribs from the sheets 'Ribs, full size', the rest from the mats' drawings (cut/, SVG), printed at full size.",
                 f"If only the web snaps, slice it by hand: a new blade along a straightedge, across a sheet's grain, in pieces {builtup.WEB_PIECE_MAX:g} mm long at most, as high as {_sheet(sheets, 'Spar schedule')} has them."]
@@ -295,7 +296,7 @@ def _bevel(params, sheets) -> list:
     """How the root ribs' edges are sanded to the wing's surface, which leans against them by the dihedral."""
     lean, t = params["wing_dihedral"], jig.rib_sheet(params)
     rib = nesting.code("rib_00_tail")
-    return [f"Bevel the two root ribs ({rib} and {rib}L; the spares too): cut square, they lean {lean:.1f} deg against the wing's surface. Glue 240 paper on the leaning face of the printed jig_bevel_guide ({_sheet(sheets, 'Detail: root ribs')}).",
+    return [f"Bevel the two root ribs ({rib} and {rib}L; the spares too): the wing's surface leans {lean:.1f} deg against them. Glue 240 paper on the leaning face of jig_bevel_guide ({_sheet(sheets, 'Detail: root ribs')}).",
             "Ink the rib's long edges and its tabs' feet with a felt pen. Lay it on a scrap of its own sheet on a flat table, the face with the cut-off marks DOWN.",
             f"Rub the guide along the TOP edge, its foot flat on the table. Pass: the last ink has just gone: {t * np.tan(np.radians(lean)):.2f} mm off the lower corner, nothing off the upper.",
             "Turn it over, the marks UP. Do the BOTTOM edge and the tabs' feet the same way. Pass: as before; the two bevels are parallel."]
@@ -380,11 +381,11 @@ def _wing_ribbed(params, perf, sheets) -> list:
             "Chamfer the LE strip's lower front corner to the bottom sheet's inside, about 1 mm back from its front face.",
             *_le_strip(params, strips),
             f"Glue the LE strip on the sheet, held to its line with low-tack tape until the glue has set. Pass: its front face is {con.settings_of(params).dbox_sheet * MM:.1f} mm behind the leading edge.",
-            f"Glue in the rib noses, each along its joint strip. The root has none: the block goes there. The LE strip runs back {slants}: first take a corner off each square front end with a sanding stick. Pass: it lies flat on the strip.",
-            "Glue in the riblets (RL) like the noses, their lower notch on the cap" + (f" (outboard of y {y1:.0f} they end at it)" if y1 < builtup.riblet_stations(params)[-1:].max(initial=0.0) else "") + ", each at its notch in the cradle's shelf (their y: the table after 'Ribs, full size'). Pass: each touches a straightedge laid across two ribs.",
+            f"Glue in the rib noses, each along its joint strip. The root has none: the block goes there. First sand each front end to the LE strip, which runs back {slants}. Pass: it lies flat on it.",
+            *(["Glue in the riblets (RL) like the noses, on the cap, each at its notch in the cradle's shelf (their y: the table after 'Ribs, full size'). Pass: each touches a straightedge laid across two ribs."] if len(builtup.riblet_stations(params)) else []),
             *fit,
             f"Glue the web pieces on the bottom cap with CA, in their numbers' order, plumb against the web squares, from y {y0:.0f} (the brace's end) to {y1:.0f}. A touch of CA in each butt between two: it carries the shear.",
-            f"Run medium CA down both faces of the web where ribs and riblets end on it: cut square, they touch it at one corner, and stand {spar * jig.rib_sheet(params):.1f} mm off at the other.",
+            f"Medium CA where ribs and riblets end on the web: cut square, they touch it at one corner, and stand {spar * jig.rib_sheet(params):.1f} mm off at the other.",
             *_wedge(params),
             *slot,
             gusset,
@@ -393,7 +394,7 @@ def _wing_ribbed(params, perf, sheets) -> list:
             *corner,
             f"Cut each top rib cap in one length, from the TE strip to {builtup.JOINT_NOSE:.0f} mm behind the LE strip (the root's to {builtup.ROOT_STRIP:.0f} mm past the spar cap, on the block). Sand its aft end to a scarf.",
             "Glue the top rib caps on with CA, over the spar cap, their scarfs lapped on the TE strip. On the left half's root, none on the dummy block. Pass: no gap under any: they carry the tails.",
-            f"The root rib's lies flat on the bevel, along its middle: it has to bend {builtup.root_strip(params)['bow']:.1f} mm sideways as well. Tape holds it there while the CA sets. Pass: a straightedge across ribs 00 and 01 lies flat on both strips.",
+            f"Tape the root rib's cap along the middle of its bevel while the CA sets: it has to bend {builtup.root_strip(params)['bow']:.1f} mm sideways. Pass: a straightedge across ribs 00 and 01 lies flat on both strips.",
             "Chamfer the LE strip's upper front corner with a sanding block along the span, resting on rib noses and riblets; take nothing off those. Pass: about 1 mm back, so that the top sheet lies without a step.",
             f"Wet the top sheets, form them over the frame under sandbags, and rub them down where a rib cap crosses the spar cap. Let them dry. Pass: at most {t_rc:.2f} mm stands proud there.",
             "Close the box on the jig: glue the top sheets with aliphatic to LE strip, ribs, riblets and cap, and on the right half with slow epoxy to the block, their front edge taped to the shelf, sandbags end to end. Overnight: the cradle sets the twist.",
@@ -504,7 +505,8 @@ def _wing_ribbed(params, perf, sheets) -> list:
     else:
         film = [
             *iron,
-            "Cover the top aft of the spar with Mylar, both halves, before either is shrunk, each on a folded towel, off the jig. Stick the film to its frame, then along each rib; at the root each half's lies on its own rib's bevel, and is trimmed in the valley between the two. The bottom stays open.",
+            "Cover the top aft of the spar with Mylar, both halves, before either is shrunk, each on a folded towel, off the jig. Stick the film to its frame, then along each rib. The bottom stays open.",
+            "At the root each half's film lies on its own rib's bevel. Trim both in the valley between the two.",
             *cradle,
             "Shrink the two halves in turns, a third of the way each time. " + behind,
         ]
