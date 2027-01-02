@@ -56,7 +56,7 @@ SITE = "https://peterdsharpe.github.io/Feather-RC-Glider/"  # Where make_site.py
 SCREWS = "Screws, inserts and elastic"
 IN_VIEW = [
     (r"film/", "Film", "wing"),
-    (r"dbox/", "D-box sheets", "wing"),
+    (r"dbox(_ply)?/", "D-box sheets", "wing"),
     (r"(core|skin)/", "Foam and skins", "wing"),
     (r"(rib|riblet|rib_cap)/", "Ribs and riblets", "wing"),
     (r"(spar_cap|web|brace|le_strip|te_strip)/", "Spar, leading and trailing edge", "wing"),
@@ -240,7 +240,7 @@ def _exploded(parts: list, meshes: list, places: list, gap: float = 14.0) -> lis
             placed.append((box, dz))
         if up > 0:
             top = max(q[1, 2] + dz for q, dz in placed) if placed else 0.0
-    layers = dict(film=(0, 95), dbox=(-45, 60), riblet=(-25, 30), rib_cap=(0, 16), skin=(0, 40), fastening=(0, 80), printed=(0, -25))  # (The screws, and the block they go through)
+    layers = dict(film=(0, 95), dbox=(-45, 60), dbox_ply=(-60, 75), riblet=(-25, 30), rib_cap=(0, 16), skin=(0, 40), fastening=(0, 80), printed=(0, -25))  # (The screws, and the block they go through)
     for k, part in enumerate(parts):
         if places[k] == "wing":
             aft, off = layers.get(part.group, (0, 0))
@@ -311,7 +311,7 @@ def cad_mesh(params: dict, parts: list, rows: list = ()) -> dict:
         kind, stock, size = bom.describe(parts[_first(parts, k)])
         row = next((k + 1 for k, r in enumerate(rows) if (r["group"], r["kind"], r["material"], r["stock"], r["size_mm"]) == (part.group, kind, part.material, stock, size)
                     and abs(r["mass_each_g"] - 1e3 * part.mass()) < 0.011), None)
-        inside = place == "wing" and part.group not in ("film", "dbox", "skin", "core")
+        inside = place == "wing" and part.group not in ("film", "dbox", "dbox_ply", "skin", "core")
         entries.append(dict(
             name=part.name, group=group, place=place, look=look, points=points / 1e3, faces=faces, explode=move / 1e3,
             mirror=part.mirrored_twin, material=part.material, mass=1e3 * float(part.mass()), stock=stock, size=size, row=row,
@@ -617,6 +617,7 @@ def more_current(perf: dict, power: dict, extra: float = 0.05) -> dict:
 # minutes of each: all judged
 HOURS_LEFT_OUT = dict(
     servo_test=("Servos: measure stroke, idle current, and what they lift", 45),
+    sheet_test=("Choose the D-box’s sheets by their weight, and by a strip’s swing", 15),
     trial_cut=("Trial cut of the smallest pieces, a leading edge, and a rib’s tail", 45),
     trial_joint=("Trial root joint: cut, glue in two goes, and load it", 75),
     trial_rib_joint=("Trial rib joint: glue it, clamp it to a board, and load it", 45),

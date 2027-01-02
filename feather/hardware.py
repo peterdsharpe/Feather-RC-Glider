@@ -573,6 +573,12 @@ step_drag_coefficient = 0.05
 # The clear nitrate dope that keeps damp out of the bare D-box (A, A'), on its outside, dry [kg/m^2]: one thin coat,
 # thinned 1:1 (judged). A water-based sealer would warp sheet this thin.
 dbox_sealer_areal_density = 4e-3
+# One ply of the 25 g/m^2 glass on the D-box (`constructions.Settings.dbox_glass`), cured [kg/m^2]: as much resin as cloth and a fifth more. Laid by hand and blotted with no vacuum: a
+# 600 in^2 wing, whose epoxy was scraped off on the wing, gained 1.9 oz, 70 g/m^2 with its cloth (airfieldmodels.com, "Apply Fiberglass Cloth"); a builder of free-flight D-boxes who rolls and
+# blots each ply on film still finds "60% epoxy", 62 g/m^2 of such cloth (gregorie.org, "D-box options"); Easy Composites and Model Aviation name equal weights, 50, as the aim. Read
+# 2027-01-02. The build weighs each sheet before it is glued on, and takes none over `dbox_ply_most`. Its stiffness is its fibres', 148 N/mm in shear however wet it is (`vtail_skins`)
+dbox_ply_areal_density = 55e-3
+dbox_ply_most = 65e-3
 
 ### Balsa (6 lb/ft^3, as `balsa_density`): strengths from [WH], scaled by density from 0.16 to 0.096
 _balsa_scale = balsa_density / 160

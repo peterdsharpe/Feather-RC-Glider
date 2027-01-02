@@ -67,7 +67,7 @@ def consumables(params) -> list[dict]:
     kind = params["wing_construction"]
     built_up, ribbed = kind in ("A", "A'"), kind in ("A", "A'", "H")
     skin = hw.vtail_skins.get(params.get("vtail_skin"))
-    splices = builtup.te_splices(params)
+    splices, glass = builtup.te_splices(params), builtup.glass_budget(params)
     out = [("thin CA", "caps to web and ribs, rib caps, the pushrods' ends over their thread, the boom's ends", "one 10 g bottle"),
            ("slow epoxy, 30 min or more", "brace, root ribs, " + ("TE splices, " if splices else "") + "pylon and block, the spinner on the motor's shaft, tail's adapter, horns, rod guides", "2 x 15 g")]
     if (filler := builtup.web_filler(params)[2]) > 0:
@@ -80,8 +80,11 @@ def consumables(params) -> list[dict]:
     if ribbed:
         out += [("heat-activated film adhesive (brush-on)", f"the film's frame, and a thin line on every rib's top cap ({builtup.film_line_mass(params) * 1e3:.2f} g there)" + (" and every bottom rib cap" if kind == "A'" else ""), "30 ml"),
                 ("low-tack tape, 12 mm", "holds sheets, plan and jig", "one roll")]
-    if skin is not None or not built_up:
-        out.append(("laminating epoxy, thin, slow", "the skins' layups, the tail's straps: no more than 0.8 g to each g of cloth", "30 g mixed"))
+    if glass:
+        out += [("release film, smooth, 0.05 mm (polypropylene, or as sold for vacuum bags, without holes)", "under the D-box's glass as it is wet out, and on it as it cures; no wax, for film is glued there later", f"{np.ceil(20 * sum(q['area'] for q in glass)) / 10:.1f} m^2"),
+                ("paper towels, a foam roller, gloves", "the D-box's glass: rolled and blotted to its weight", "a roll, 2, a box")]
+    if skin is not None or not built_up or glass:
+        out.append(("laminating epoxy, thin, slow", "the skins' layups, the tail's straps: no more than 0.8 g to each g of cloth" + (f"; the D-box's glass: {hw.dbox_ply_areal_density / hw.skin_cloths['glass'][0] - 1:.1f} g stays to each g" if glass else ""), f"{30 + 10 * np.ceil(sum(q['resin'] for q in glass) / 5):.0f} g mixed"))
         out.append(("Mylar release sheet, 0.1-0.2 mm", "under and over the layups; wiped with release wax", "0.5 m^2"))
         out.append(("release wax", "the Mylar sheets of the layups", "a little"))
     if ribbed:
@@ -330,6 +333,8 @@ def tools(params) -> list[dict]:
         out[1:1] = [("Cricut Maker with its knife blade", "the balsa (cut/)", "mat 12 x 24 in"),
                     (f"{jig.nose_drill(params):.1f} mm drill", "its shank tries the nose gauges' slots", "one"),
                     ("sandbags, 0.5 kg, long and thin", "press the D-box into its cradle, end to end", f"{half / 100:.0f}"),
+                    *([("soft foam, 10 mm, and a rotary cutter on a cutting mat", "over the D-box's glass, under the bags; its cloth", f"{half:.0f} x 80 mm")] if builtup.glass_budget(params) else []),
+                    ("steel rod, 4 x 200 mm (20 g)", "swings on a strip of each D-box sheet: how stiff it is in shear", "one"),
                     (f"small weights, {EDGE_WEIGHT:g} g each (sand in twists of film)", "the trailing edge on its rest, one at each rib, while the glue sets there", f"{len(builtup.rib_stations(params))}"),
                     ("two light sticks, 300 mm", "show the D-box's twist: weigh them", "2")]
     if ribbed:

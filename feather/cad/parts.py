@@ -57,7 +57,7 @@ class FlatPart:
     # sanded to a shape (a V-tail panel), the flat sheet's; `feather.cad.builtup.formed_shape` makes its shape
     formed: list | None = None
     cut_by: object = None  # A CadQuery Shape in `frame` that takes a bite out of it once it is in place (a screw's head, an outline to trim to)
-    mean_thickness: float | None = None  # [mm] Of a sheet that is sanded to a taper over its face, as `formed` has it
+    mean_thickness: float | None = None  # [mm] Of a sheet that is sanded to a taper over its face, as `formed` has it, or trimmed once it is on: what it weighs in the end, spread over `outline`
     # Of a part whose edges are sanded to a slant (the root rib's): how far its lower face's outline (w = 0) lies off `outline`, its upper face's [mm]
     slant: tuple | None = None
 

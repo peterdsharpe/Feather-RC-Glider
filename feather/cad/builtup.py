@@ -36,6 +36,9 @@ built-in twist, as `feather.cad.wing.section` and the loft turn it:
   unfolding its mid-surface (`_develop`: true to 0.02% in every direction), in one length, cut by hand from a sheet as sold,
   or, of a longer half, in pieces that end on ribs. At the root the top one has a tongue (`_root_tongue`) that closes the corner over the brace. A D-box sheet or film has no rigid placement: its `placement` is None, and its attribute
   `formed` holds its formed surface's 3-D rows (`formed_shape` makes the CadQuery shape);
+- a ply of light glass, its threads at 45 deg to the span, may lie on the outside of the top sheet or of both (`Settings.dbox_glass`), from the root to
+  a rib (`constructions.glass_end`), as far back as the sheet, but for the top one's tongue: outside the airfoil by its thickness, as the film is. Each sheet is glassed before it is glued on, lying where it will be
+  (the top one on the closed frame, the bottom one in the cradle), so that it can be weighed first (`glass_budget`);
 - the leading-edge strip is a square of `Settings.le_strip_area` at the nose inside the D-box, its front face at the
   sheet's inside at the leading edge, centered between the sheets, its front corners sanded to the sheet's inside
   (judged shape); the rib noses butt against its aft face (a flat seat);
@@ -106,6 +109,8 @@ N_SURFACE = 241  # Points on each surface of a section (`wing.section` has 60; t
 N_ARC = 81  # Points across a developed sheet (D-box, film) at each station
 BOARD_ROOM = 10.0  # Under the ribs' lowest point, down to the building board [mm] (judged: the jig's cradle under it, and fingers)
 FILM_GLUE_MARGIN = 5.0  # All round a film's pattern [mm] (judged, as the brief says)
+GLASS_MARGIN = 10.0  # Of the D-box's cloth beyond its sheet at the root, in front and behind, trimmed off once cured [mm] (judged: cloth cut on the bias frays at its edge)
+GLASS_PRESSURE = 250.0  # Of the sandbags on it while it cures [Pa] (judged: to hold film and cloth down; three times that leaves 0.1 mm of sag between riblets in the glassed sheet)
 FILM_LINE = 20e-3  # [kg/m^2] Of dry film adhesive where it is brushed on (judged)
 DBOX_SHEET = (hw.balsa_sheet_length * MM - 14.0, hw.balsa_sheet_width * MM - 3.0)  # The largest D-box sheet, along the span and across [mm]: cut by hand from one as sold, its edges trued (judged)
 DEPTH_MIN = 0.05  # Thinner than this [mm], a rib tail is not cut (judged: the Cricut's knife can't)
@@ -923,8 +928,21 @@ def proof_load(params) -> dict:
 
 
 def sealer_mass(params) -> float:
-    """Of the dope on the D-box's outside, both halves' [kg] (A, A'): `hw.dbox_sealer_areal_density`; in no part, but in the mass model's D-box and in `mass_check`'s."""
-    return sum(p.area() * (2 if p.mirrored_twin else 1) for p in parts(params) if p.group == "dbox") * 1e-6 * hw.dbox_sealer_areal_density
+    """Of the dope on the D-box's outside where no glass is, both halves' [kg] (A, A'): `hw.dbox_sealer_areal_density`; in no part, but in the mass model's D-box and in `mass_check`'s."""
+    bare = sum(p.area() * (2 if p.mirrored_twin else 1) for p in parts(params) if p.group == "dbox") * 1e-6 - 2 * sum(q["area"] for q in glass_budget(params))
+    return bare * hw.dbox_sealer_areal_density
+
+
+def glass_budget(params) -> list:
+    """Of each ply on the right half's D-box: its `face` ("top", "bottom"), its `area` once trimmed [m^2], the rib `end` at which it stops and that rib's `y` [mm], and what its build weighs [g]: the `cloth` as
+    cut, the `resin` to mix for it (twice what stays in, for what the roller, the cup and the paper keep), cloth and resin once blotted, `wet`, what the sheet gains once it is trimmed, `gain`, and the `most` it may."""
+    out = []
+    for p in (q for q in parts(params) if q.group == "dbox_ply"):
+        area, cut, k = p.mass() / hw.dbox_ply_areal_density, p.area() * 1e-6, C.glass_end(params)
+        cloth = hw.skin_cloths["glass"][0]
+        out.append(dict(face=p.name.split("_")[2], area=area, end=k, y=float(rib_stations(params)[k]), cloth=cut * cloth * 1e3, resin=2 * cut * (hw.dbox_ply_areal_density - cloth) * 1e3,
+                        wet=cut * hw.dbox_ply_areal_density * 1e3, gain=area * hw.dbox_ply_areal_density * 1e3, most=area * hw.dbox_ply_most * 1e3))
+    return out
 
 
 def turns(part) -> list:
@@ -1617,6 +1635,36 @@ def _sheet_rows(params, ys, side, kind, tongue=None):
     return rows, bands
 
 
+def _ply_bands(params, ys, upper) -> list:
+    """The 3-D sections [mm] of the glass on a D-box sheet at stations ys: on its outer face, its own thickness outside the airfoil."""
+    t, bands = hw.vtail_skins["glass"]["thickness"] * MM, []
+    q = 1 - np.cos(np.linspace(0, np.pi / 2, 61))  # Closer at the nose; and no more than `formed_shape` takes, so that a facet of one face lies over its like of the other, closer than either's sag
+    for y in ys:
+        st = station(params, max(y, 0.0))
+        on = st.dbox_section(upper)[0]
+        L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(on, axis=0), axis=1))]
+        on = np.stack([np.interp(q * L[-1], L, on[:, 0]), np.interp(q * L[-1], L, on[:, 1])], axis=1)
+        bands.append(st.to_3d(np.vstack([_offset(on, t if upper else -t), on[::-1]]), canted=(y <= 0)))
+    return bands
+
+
+def _ply(params, side, y1) -> FlatPart:
+    """The glass on the D-box's sheet of a `side` from the root to y1 [mm], cut flat as the sheet is: its mark is the sheet's edge, `GLASS_MARGIN` inside the cloth's but at the outer end, which is cut to length."""
+    glass, name = hw.vtail_skins["glass"], "top" if side == "upper" else "bottom"
+    net, rows, _ = _develop(params, 0.0, y1, side, "dbox")
+    a, b = (net[np.argmax(net @ [1.0, sign * 0.5])] for sign in (-1, 1))  # The corners of its outer end, and the room beyond, where no cloth goes
+    along = (b - a) / np.linalg.norm(b - a)
+    beyond = np.array([a - 99 * along, b + 99 * along, b + 99 * along + [99.0, 0.0], a - 99 * along + [99.0, 0.0]])
+    outline = _outlines(_bool("cut", _face(_grow(net, GLASS_MARGIN)), _face(_ccw(beyond))))[0]
+    t = glass["thickness"] * MM
+    part = FlatPart(name=f"dbox_ply_{name}", group="dbox_ply", material="glass", thickness=t, density=hw.dbox_ply_areal_density / glass["thickness"], outline=outline, grain=(0.5**0.5, 0.5**0.5),
+                    marks=[np.vstack([net, net[:1]])], mean_thickness=t * abs(_area(net)) / abs(_area(outline)), placement=None,
+                    label=f"glass on the D-box's {name} sheet, y 0-{y1:.0f} mm, threads at 45 deg to the spar: the mark is the sheet's edge, {GLASS_MARGIN:.0f} mm of cloth outside it to trim off, none at the outer end")
+    part.formed = _ply_bands(params, _sheet_stations(params, 0.0, y1), side == "upper")
+    part.cut_by = _screw_holes(params, side)
+    return part
+
+
 def _sheet_stations(params, y0, y1, step=25.0, tongue=None):
     """Stations for a sheet from y0 to y1 [mm]: the planform's breaks and ribs within, the ends of its `tongue`, and at most `step` apart."""
     hs = _half_span(params)
@@ -1899,6 +1947,8 @@ def _build(params):
                 if a == 0.0:
                     part.cut_by = _screw_holes(params, side)
                 parts.append(part)
+        if C.glass_end(params):
+            parts += [_ply(params, side, y_r[C.glass_end(params)]) for side, face in (("upper", "top"), ("lower", "bottom")) if sv.dbox_glass in (face, "both")]
 
     # Leading-edge strip (A, A') and trailing-edge strip (A, A', H): along the wing's stations
     y_le = np.asarray(geo.wing_stations(params)) * hs
@@ -2011,6 +2061,8 @@ def section_layers(params, y) -> list:
                 z, over = np.interp(x, ip[:, 0], ip[:, 1]), (x >= seg[0, 0]) & (x >= st.x_cap_front - JOINT_STEP)
                 ip = np.stack([x, np.where(over, (np.minimum if k else np.maximum)(z, np.interp(x, seg[:, 0], seg[:, 1])), z)], axis=1)
             out.append(("dbox", "balsa", to(_ccw(np.vstack([op, ip[::-1], groove])))))
+            if sv.dbox_glass in (("top", "bottom")[k], "both") and y <= rib_stations(params)[C.glass_end(params)]:
+                out.append(("dbox_ply", "glass", band(st.inset(-hw.vtail_skins["glass"]["thickness"] * MM)[k], st.inset(0.0)[k], *op[[0, -1], 0])))
         middle, r = st.le_rod()
         turn = np.linspace(0, 2 * np.pi, 17)[:-1]
         out.append(("le_strip", "carbon", to(middle + r * np.stack([np.cos(turn), np.sin(turn)], axis=1))))
@@ -2109,7 +2161,7 @@ def mass_check(params) -> list:
                 rows.append(("film margin", m_cad - covered, 0.0))
                 continue
             if group == "dbox":
-                m_cad += sealer_mass(params)
+                m_cad += sealer_mass(params) + cad.get("dbox_ply", 0.0)
             rows.append((group, m_cad, model.get(key, 0.0)))
     rows.append(("brace", cad.get("brace", 0.0), hw.wing_joint_mass[sv.construction]))
     return rows

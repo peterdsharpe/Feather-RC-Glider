@@ -884,6 +884,76 @@ def sheet_tail_linkage(params, perf, ctx):
     return [page]
 
 
+def _layup(page, params, layers, y, top, origin):
+    """Across the D-box in the jig at y [mm], 3:1, the corner of its shelf at `origin` [in]: the glass curing on its `top` sheet, or its bottom one, before that is glued on."""
+    from feather import drawings as dr
+
+    st, s, cradle = builtup.station(params, y), 3 / dr.IN, jig._cradle_section(params, y)
+    x0, x1, low = cradle[:, 0].min(), float(st.to_half(np.array([st.x_cap_aft, 0.0]))[0]), float(np.min(st.to_half(st.outer_lower[st.outer_lower[:, 0] < st.xs])[:, 1]) - 3)
+    Q = lambda p: np.array(origin) + s * (np.asarray(p, dtype=float) - cradle[-1])  # noqa: E731
+    page.polygon(Q(np.column_stack([cradle[:, 0], np.maximum(cradle[:, 1], low)])), fill=FILL["printed"], lw=dr.THIN * 1.5, zorder=2)
+    half = np.mean([st.cap_frame(k)[0][1] for k in (True, False)])
+    for group, material, poly in layers:  # The sheets, and under the top one the frame, as far as the spar caps; the nose is not rounded yet, and has no rod
+        poly = np.asarray(poly, dtype=float)
+        upper = poly[np.argmax(poly[:, 0]), 1] > st.to_half(np.array([st.xs, half]))[1]
+        if group == "dbox" and (top or not upper) or top and (group, material) in (("rib", "balsa"), ("spar_cap", "carbon"), ("web", "balsa"), ("le_strip", "balsa")):
+            page.polygon(Q(builtup._clip_band(poly[:, ::-1], -1e3, x1 + 1)[:, ::-1]), fill=dr.COLORS[group], lw=dr.THIN, zorder=3)
+    line = st.to_half(builtup._between(st.inset(0.0)[0 if top else 1], *st.dbox_section(top)[0][[0, -1], 0]))
+    way = np.gradient(line, axis=0)
+    out = np.column_stack([-way[:, 1], way[:, 0]]) / np.linalg.norm(way, axis=1)[:, None] * (1 if top else -1)
+    page.line(Q(line + 0.15 * out), color="#1f7a4d", lw=2.2, zorder=6)
+    film = line + 0.5 * out
+    page.line(Q(np.vstack([[cradle[:, 0].min() + 4, film[0, 1]], film]) if top else film), color=dr.COLORS["film"], lw=1.0, zorder=6)
+    under = film + 0.25 * out if top else st.to_half(builtup._between(st.inset(st.t_skin)[1], *st.dbox_section(False)[0][[0, -1], 0])) + [0.0, 0.2]
+    page.polygon(Q([*under, *(under + [0.0, 6.0])[::-1]]), fill="#fff3c4", lw=dr.THIN, zorder=5)
+    ends = np.linspace(0, len(under) - 1, 4).astype(int)
+    for a, b in zip(ends, ends[1:]):
+        t, (run, rise) = np.linspace(0, np.pi, 24), under[b] - under[a]
+        middle, r = (under[a] + under[b]) / 2 + [0.0, 6.6], run / 2 - 0.3
+        page.polygon(Q(middle + np.column_stack([r * np.cos(t), rise / run * r * np.cos(t) + 6 * np.sin(t) ** 0.6])), fill="#d9c7a3", lw=dr.THIN, zorder=5)
+    at, far = under[int(0.75 * len(under))], [x1 + 8, under[:, 1].max() + 13]
+    glass = line[int(0.8 * len(line))] + 0.15 * out[int(0.8 * len(line))]
+    words = [(at + [0.0, 9.0], "sandbags, evenly"), (at + [3.0, 3.0], "soft foam, 10 mm, pressed"), *([(film[int(0.9 * len(film))], "release film, 0.05 mm")] if top else []),
+             *([] if top else [(line[-1] + [-4.0, 0.25], "the sheet, formed and dry")]), (glass, "the glass (drawn thicker)"),
+             (line[-1] + [-2.0, -0.25], "the sheet, formed and dry, on the frame, release film between") if top else (film[-10], "release film, in the cradle's taped trough"),
+             ([x0 + 8, cradle[-1, 1] - 0.5], "shelf: the cloth's edge lies on it")]
+    for k, (p, text) in enumerate(words):
+        page.leader(Q(p), Q([far[0], far[1] - 4.2 * k]), text)
+    return Q(cradle[-1] + [0.0, 12.0])
+
+
+def _glass_sheet(params, layers, y) -> list:
+    """The D-box's glass: how each ply cures on its sheet, in the jig, the ply as it is cut, and what each step weighs."""
+    from feather import drawings as dr
+
+    budget, parts = builtup.glass_budget(params), {p.name: p for p in builtup.parts(params) if p.group == "dbox_ply"}
+    page = dr.Page("Tooling: glass on the D-box", dr.TABLOID, "as noted")
+    page.heading("Glass on the D-box's sheets, in the jig", f"Each sheet is glassed once it is formed and dry, and before it is glued on: weighed then, one that is too heavy costs a sheet. Sections at rib 1, y {y:.1f}, 3:1; the cloth 1:3.")
+    y0 = page.top - 3.12
+    for q in budget:
+        title = _layup(page, params, layers, y, q["face"] == "top", [dr.EDGE + 0.3, y0])
+        page.text(title, f"The {q['face']} sheet.\n{q['area'] * builtup.GLASS_PRESSURE / hw.g:.1f} kg of sandbags\non each half", weight="bold")
+        y0 -= 2.8
+    up = 2.0 * (len(budget) == 1)  # (Left of the title block)
+    s, at = 1 / 3 / dr.IN, np.array([dr.EDGE + 0.3, 1.85 + up])
+    for q in budget[:1]:
+        part = parts[f"dbox_ply_{q['face']}"]
+        low = part.outline.min(axis=0)
+        T = lambda p: at + s * (np.asarray(p, dtype=float) - low)  # noqa: E731
+        patch = page.ax.add_patch(mpatches.Polygon(T(part.outline), closed=True, fc="#e4f0e8", ec="k", lw=dr.THIN * 1.5, zorder=3))
+        w, h = np.ptp(part.outline, axis=0)
+        for c in np.arange(-h, w + h, 8.0):
+            for sign in (1, -1):
+                page.ax.add_patch(line := mpatches.Polygon([T(low + [c, 0]), T(low + [c + sign * h, h])], closed=False, ec="#8fbc8f", lw=0.3, fill=False, zorder=3))
+                line.set_clip_path(patch)
+        page.line(T(part.marks[0]), color="k", lw=dr.THIN, zorder=4)
+        page.dimension(T(low), T(low + [w, 0]), -0.15, f"{w:.0f}", text_side=1)
+        page.text(at + [0, s * h + 0.1], f"The cloth of the {q['face']} sheet, right half, threads at 45 deg to the spar, full size in templates/. Inner line: the sheet's edge. Cloth outside it, {builtup.GLASS_MARGIN:.0f} mm, is trimmed off; the outer end, at rib {q['end']:02d}, is cut to length.", weight="bold")
+    rows = [[q["face"], f"{q['cloth']:.2f}", f"{q['resin']:.1f}", f"{q['wet']:.2f}", f"{q['gain']:.2f}", f"{q['most']:.2f}"] for q in budget]
+    dr._table(page, (dr.EDGE + 0.3, 1.25 + up), ["sheet, a half", "cloth, cut", "epoxy to mix", "cloth and epoxy, blotted", "the sheet gains, trimmed", "at most"], rows, title="What to weigh [g]")
+    return [page]
+
+
 def sheet_jig_section(params, perf, ctx):
     """A section through the building jig at the first rib outboard of the root, with everything it holds, full size."""
     from feather import drawings as dr
@@ -953,4 +1023,4 @@ def sheet_jig_section(params, perf, ctx):
     middle = (low + top) / 2 - zb
     page.leader(R([y_f + t / 2 + middle * c, zb + middle]), R([y_f + 18, zb + h * 0.9]), "root rib (its tail)")
     page.text(R([y_f + 18, zb + rh / 2]), "its front seat, open\ntoward the fence", size=dr.FONT - 0.5)
-    return [page]
+    return [page] + (_glass_sheet(params, layers, y) if built_up and builtup.glass_budget(params) else [])

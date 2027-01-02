@@ -74,9 +74,9 @@ REDUCE = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 15, 20]  # Drafting scales 1:n
 ENLARGE = [10, 8, 5, 4, 3, 2, 1]  # n:1
 GAP = 8.0  # Between drawn parts at 1:1 [mm] (layout)
 COLORS = dict(rib="#e8c98f", riblet="#d9b46a", web="#c9a26b", dbox="#f0dca8", le_strip="#b8894a", spar_cap="#333333",
-              rib_cap="#555555", te_strip="#444444", brace="#cdd3da", printed="#e8c0a0", film="#4a90d9", core="#c8e6c9", skin="#8fbc8f", template="#dddddd")
+              rib_cap="#555555", te_strip="#444444", brace="#cdd3da", printed="#e8c0a0", film="#4a90d9", core="#c8e6c9", skin="#8fbc8f", dbox_ply="#8fbc8f", template="#dddddd")
 CONSTRUCTION = drawing.WING_2026
-PLAIN = dict(dbox="D-box sheets", le_strip="leading-edge strip", printed="screw block", spar_cap="spar caps", brace="dihedral brace", rib="ribs", rib_cap="rib caps", riblet="riblets",
+PLAIN = dict(dbox="D-box sheets", dbox_ply="D-box glass", le_strip="leading-edge strip", printed="screw block", spar_cap="spar caps", brace="dihedral brace", rib="ribs", rib_cap="rib caps", riblet="riblets",
              film="film", te_strip="trailing-edge strip", web="spar web", glue="growth: glue, joints, small parts", core="foam core", skin="skin")  # The parts' groups in words
 RIBBED, FOAM = ("A", "A'", "H"), ("H", "B'", "B")
 POD_REACH = 30.0  # [mm] Ahead of the motor's face, the pod sheet draws (the spinner; layout)
@@ -542,7 +542,7 @@ def _model_masses(params) -> dict:
 
 
 GROUP_MODEL = dict(  # CAD part group -> the mass model's item (the wing's by construction)
-    spar_cap="wing_spar_caps", web="wing_web", dbox="wing_dbox", le_strip="wing_leading_edge", rib="wing_ribs",
+    spar_cap="wing_spar_caps", web="wing_web", dbox="wing_dbox", dbox_ply="wing_dbox", le_strip="wing_leading_edge", rib="wing_ribs",
     riblet="wing_riblets", rib_cap="wing_rib_caps", te_strip="wing_trailing_edge", film="wing_covering",
 )
 
@@ -813,6 +813,8 @@ def _layer_thickness(params, group, y, parts=(), material=None):
         return f"{sv.web_sheet * MM:.3g} balsa, grain vertical, {h:.2f} high"
     if group == "dbox":
         return f"{sv.dbox_sheet * MM:.3g} balsa, grain spanwise"
+    if group == "dbox_ply":
+        return f"one ply of {bom.cloth('glass')}, {hw.vtail_skins['glass']['thickness'] * MM:.3g} thick, threads at 45 deg"
     if group == "skin":
         return f"{sv.skin['thickness'] * MM:.3g} ({'carbon tissue' if sv.construction == chr(66) + chr(39) else 'glass ply'})"
     if group == "film":
@@ -848,7 +850,7 @@ def _layer_name(group, material) -> str:
 def _draw_layers(page, layers, Q, window=None):
     for group, material, poly in layers:
         poly = np.asarray(poly, float)
-        lw = THIN * (0.6 if group == "film" else 1)
+        lw = THIN * (0.6 if group in ("film", "dbox_ply") else 1)
         patch = page.ax.add_patch(mpatches.Polygon(Q(poly), closed=True, fc=COLORS["spar_cap" if (group, material) == ("le_strip", "carbon") else group] if group in COLORS else "#cccccc", ec="k", lw=lw,
                                                    zorder=3 if group in ("core", "rib", "dbox") else 4))
         if window is not None:
@@ -1868,6 +1870,8 @@ def sheet_notes(params, perf, ctx):
                  *(["Laminating epoxy for the skins" + (" (vacuum-bagged on Mylar)" if kind not in RIBBED else "")] if skin or kind in FOAM else []),
                  *([f"Heat-activated adhesive under the film (its {hw.mylar_adhesive_areal_density * 1e3:.0f} g/m^2 is in the film's mass)"] if kind in RIBBED else [])]
     if kind in ("A", "A'"):
+        for q in _lane("builtup").glass_budget(params):
+            mats.append(f"D-box, {q['face']}: outside the sheet one ply of {bom.cloth('glass', full=True)}, threads at 45 deg to the span, from the root to rib {q['end']:02d}; cured {hw.dbox_ply_areal_density * 1e3:.0f} g/m^2, {q['gain']:.1f} g a half, and no more than {q['most']:.1f}")
         adhesives.append(f"One thin coat of clear nitrate dope on the bare D-box, {hw.dbox_sealer_areal_density * 1e3:.0f} g/m^2 dry (judged): "
                          f"{_lane('builtup').sealer_mass(params) * 1e3:.2f} g, in the D-box's mass")
     check, widths = to_check_rows(kind, ctx["standin"]), (44, 28, 46, 40)

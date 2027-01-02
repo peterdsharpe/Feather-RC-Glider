@@ -63,8 +63,8 @@ class Settings:
     construction: str = "A"
     cap_stock: str = "strip 0.3 x 3 mm"  # `hw.cap_stocks`
     dbox_sheet: float = hw.balsa_sheet_stocks[0]  # 1/64 in
-    # From the root to params["dbox_skin_end"] the D-box can have a stronger skin (`_skin`): a thicker sheet, or a ply of light glass at 45 deg on the
-    # outside of the "top", the "bottom" or "both", in place of the dope. The CAD and the build's steps do not know them yet (`built_as_drawn`)
+    # From the root to params["dbox_skin_end"] the D-box can have a stronger skin (`_skin`): a thicker sheet, which the CAD and the build's steps do not
+    # know (`built_as_drawn`), or a ply of light glass at 45 deg on the outside of the "top", the "bottom" or "both", in place of the dope. The ply ends at a rib
     dbox_sheet_inboard: float | None = None
     dbox_glass: str | None = None
     rib_sheet: float = hw.balsa_sheet_stocks[3]  # 1/16 in: of 1/32 in, a rib folds sideways under 22 to 58 g at the trailing edge (`structures.rib_beams`)
@@ -688,7 +688,7 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR, 
         parts.update(
             # Its sheet, and the dope that seals it, or the glass
             dbox=((hw.balsa_density * t + hw.dbox_sealer_areal_density) * nose_arc
-                  + (hw.vtail_skins["glass"]["areal_density"] - hw.dbox_sealer_areal_density) * c * sum(dbox_skin[face]["ply"] * prof[arc]["S0"] for face, arc in _FACES.items()),
+                  + (hw.dbox_ply_areal_density - hw.dbox_sealer_areal_density) * c * sum(dbox_skin[face]["ply"] * prof[arc]["S0"] for face, arc in _FACES.items()),
                   (prof["nose_upper"]["Sx"] + prof["nose_lower"]["Sx"]) / (prof["nose_upper"]["S0"] + prof["nose_lower"]["S0"]) * ones),
             leading_edge=((hw.balsa_density * sv.le_strip_area + hw.cap_stocks[hw.leading_edge_rod]["mass_per_length"]) * f_le, 0.005 * ones),
             ribs=(hw.balsa_density * sv.rib_sheet * rib_area / s,
@@ -1110,6 +1110,10 @@ TASK_MINUTES = dict(
     dbox_m=(40, "per m of span: wet and form the 1/64 in sheet, glue to LE, riblets and caps, top and bottom (judged)"),
     dbox_cut=(5, "per sheet of the D-box: cut by hand along its full-size template, in one length of a 36 in sheet (judged)"),
     dbox_step=(5, "per joint in the D-box's sheet where its thickness changes, at a rib: taper the thicker one's inside over some 10 mm, glue (judged)"),
+    dbox_ply=(20, "per sheet of the D-box that is glassed (a face of a half): cut its ply on the bias, weigh it, wet it out on film, blot it to weight, lay sheet and film on the jig under bags; the next day peel, trim and weigh (judged; "
+                  "two at once, on an evening of the tail's skins, whose resin, rollers and scale are out: alone it is some 15 min an evening more)"),
+    dbox_ply_m2=(40, "per m^2 of that ply: roll and blot (judged)"),
+    dbox_ply_trial=(10, "per wing: that ply's two coupons, made with the tail's first skin (judged)"),
     le_m=(20, "per m: glue the LE strip, sand it round (judged)"),
     te_m=(10, "per m: glue the carbon TE strip to the rib tails (judged)"),
     sanding_m2=(60, "per m^2 of planform: sand the frame true before covering (judged)"),
@@ -1191,10 +1195,11 @@ def build(eta, chord, half_span, airfoil, settings: Settings, variables: dict, x
             share = variables["skin_share"] + 0 * eta
             if sv.dbox_sheet_inboard is not None:
                 task("dbox_step", 4)
-            if sv.dbox_glass:  # Cut at 45 deg, wet on film, blot, lay on the sheet on the jig, peel ply; no dope there
+            if sv.dbox_glass:  # (Of the sanding and doping that the glass saves, none is counted here)
                 faces = [arc for face, arc in _FACES.items() if sv.dbox_glass in (face, "both")]
-                task("ply_half", 2)
-                task("ply_m2", _span_integral(share * sum(prof[arc]["S0"] for arc in faces) * chord, eta, half_span))
+                task("dbox_ply", 2 * len(faces))
+                task("dbox_ply_trial", 1)
+                task("dbox_ply_m2", _span_integral(share * sum(prof[arc]["S0"] for arc in faces) * chord, eta, half_span))
         task("le_m", span)
         task("sanding_m2", planform_area)
         parts.update(riblets=n_riblets, dbox_sheets=dbox_sheets, leading_edge=2)
@@ -1436,8 +1441,22 @@ def has_stronger_skin(params: dict) -> bool:
 def built_as_drawn(params: dict) -> None:
     """Stops what draws, cuts or explains the wing of a design with a choice that only the sizing knows: nothing may leave it out silently."""
     sv = settings_of(params)
-    if has_stronger_skin(params) or not sv.te_joined:
-        raise NotImplementedError(f"The CAD, the drawings and the build's steps have no D-box with a stronger skin inboard ({sv.dbox_sheet_inboard=}, {sv.dbox_glass=}) and no halves apart at the trailing edge ({sv.te_joined=})")
+    if (sv.construction in _BUILT_UP and sv.dbox_sheet_inboard is not None) or not sv.te_joined:
+        raise NotImplementedError(f"The CAD, the drawings and the build's steps have no D-box with a thicker sheet inboard ({sv.dbox_sheet_inboard=}) and no halves apart at the trailing edge ({sv.te_joined=})")
+    glass_end(params)
+
+
+def glass_end(params: dict) -> int | None:
+    """The number of the rib at which the D-box's glass ends (0, the root: there is none), or None if the design has none. ValueError where params["dbox_skin_end"] is between two ribs:
+    a solve that leaves it free is a guide; hold it at k over the number of bays, and solve again."""
+    if not has_stronger_skin(params) or settings_of(params).dbox_glass is None:
+        return None
+    bays = max(2, int(round(params["span"] / 2 / float(params["rib_spacing"]))) + 1) - 1  # As `cad.builtup.rib_stations`
+    end = float(params.get("dbox_skin_end", 1.0))
+    k = int(round(min(max(end, 0.0), 1.0) * bays))
+    if abs(k / bays - end) * params["span"] / 2 > 1e-3:
+        raise ValueError(f"The D-box's glass is to end at a rib: dbox_skin_end {end:.4f} is {abs(k / bays - end) * params['span'] / 2 * 1e3:.0f} mm from the nearest, {k}/{bays} = {k / bays:.4f}")
+    return k
 
 
 def variables_of(params: dict) -> dict:
