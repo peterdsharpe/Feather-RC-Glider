@@ -31,6 +31,8 @@ top sheet, pressed down into the cradle. Everything lifts straight up:
 - nose gauges (`jig_nose_gauge`, A, A'), one per rib: a plate with a slot of the outer section's shape, `NOSE_REACH` back from the
   leading edge, square to the chord: the nose is sanded until the slot goes on with no light round it. Small notches in its
   front edge count its rib, one more than its number. It is turned over for the left half;
+- a bevel guide (`jig_bevel_guide`): a block whose face leans back by the dihedral, sandpaper on it, pushed along the table against an edge of a root rib that lies there: all of
+  the root rib's edges, its tabs' feet too, are sanded to the wing's surface, which leans by that against the rib;
 - a fit coupon (`jig_fit_coupon`): pockets at the rib sheet's thickness plus 0 to 0.2 mm, to choose the fit
   allowance on Peter's printer and sheet before printing the rails (`FIT`).
 
@@ -101,6 +103,8 @@ TIP_STAND_SIZE = 30.0  # [mm] Square footprint of a tip stand (judged)
 TWIST = (0.25, 0.5)  # [deg] A rib may stand off the design's angle, and the most (judged: Peter does not accept 1 to 2)
 WEB_SQUARE = 20.0  # [mm] Along the span, of a web square (judged)
 WEB_SQUARES = 4  # A half's set (judged)
+BEVEL_GUIDE = (30.0, 25.0, 20.0)  # [mm] Of the bevel guide: along the edge, away from it, high (judged: a grip for two fingers)
+BEVEL_CROWN = 60.0  # [mm] The radius of its face along the edge (judged: less than that of the ribs' hollow lower edge, so that it touches all along)
 # The airplane's box, which is its stand at the field: two saddles of soft foam under the wing's nose, a rib each side
 SADDLE = dict(thick=40.0, wall=12.0, lip=4.0, behind=30.0, drop=15.0, under=15.0)  # [mm] Along the span; ahead of the leading edge, and above it; behind the spar, and how far below the wing there, clear of ribs and film; under the pod (judged)
 BOX_ROOM = 20.0  # [mm] Round the airplane in its box, all ways but down (judged)
@@ -693,6 +697,14 @@ def _fit_coupon(params) -> cq.Solid:
     return body.cut(cq.Solid.makeBox(3, 3, RAIL_HEIGHT_MAX + 2, cq.Vector(-1.5, -1.5, -1)))
 
 
+def _bevel_guide(params) -> cq.Solid:
+    """The block that sands the root ribs' edges: on the table, its face (y = 0 at the table, toward the rib) leans back by the dihedral, and is a little round along the edge."""
+    lean = np.radians(dihedral(params))
+    up, (w, deep, h) = np.array([0.0, np.sin(lean), np.cos(lean)]), BEVEL_GUIDE
+    round_ = cq.Solid.makeCylinder(BEVEL_CROWN, 4 * h, cq.Vector(*(np.array([0.0, BEVEL_CROWN / np.cos(lean), 0.0]) - 2 * h * up)), cq.Vector(*up))
+    return _clean(cq.Solid.makeBox(w, deep, h, cq.Vector(-w / 2, 0, 0)).intersect(round_))
+
+
 def _web_square(params) -> cq.Solid:
     """A block that stands on the front rail's top, its vertical face (x = 0) against a web piece's aft face, over the
     bottom cap; as high as the highest web's top."""
@@ -759,17 +771,19 @@ def to_airplane(params, y, z) -> tuple:
 
 def _joining_root(params) -> cq.Solid:
     """The joining stand of the ribbed halves, in the airplane's frame: on its base two pockets, each for both
-    halves' root tabs side by side in the plane of symmetry, their floor at the tabs' feet."""
+    halves' root tabs side by side in the plane of symmetry, their floor at the tabs' feet, whose bevels make it a shallow V."""
     z_floor = datum_z(params) / np.cos(np.radians(dihedral(params)))
     front, rear = rib_tabs(params)[0]
     x0, x1 = front[0] - FIT_LENGTH / 2 - RAIL_WALL, rear[1] + FIT_LENGTH / 2 + RAIL_WALL
     body = cq.Solid.makeBox(x1 - x0, 2 * JOIN_FOOT, V_BASE, cq.Vector(x0, -JOIN_FOOT, z_floor - V_BASE))
     half = rib_sheet(params) + FIT / 2
+    up = half * np.tan(np.radians(dihedral(params)))  # The tabs' feet are beveled: lowest where they meet
     for a, b in (front, rear):
         a, b = a - FIT_LENGTH / 2, b + FIT_LENGTH / 2
         w = half + RAIL_WALL
         body = body.fuse(cq.Solid.makeBox(b - a + 2 * RAIL_WALL, 2 * w, POCKET_DEPTH + 1, cq.Vector(a - RAIL_WALL, -w, z_floor - 1)))
-        body = body.cut(cq.Solid.makeBox(b - a, 2 * half, POCKET_DEPTH + 1, cq.Vector(a, -half, z_floor)))
+        top = z_floor + POCKET_DEPTH + 1
+        body = body.cut(_prism([(a, 0, z_floor), (a, half, z_floor + up), (a, half, top), (a, -half, top), (a, -half, z_floor + up)], (b - a, 0, 0)))
     return _clean(body.clean())
 
 
@@ -942,6 +956,8 @@ def parts(params) -> list:
             out.append(replace(block, name="jig_dummy_block", group="jig_dummy_brace", frame="own", shape=block.shape.val(), print_placement=_translate([BED[0] / 2, BED[1] / 2, 0]) @ block.print_placement, label="the dummy brace's block: the root block again"))
         printed("jig_fit_coupon", "jig_fit_coupon", _fit_coupon(params), twin=False, frame="own",
                 label=f"Pockets {rib_sheet(params):.2f} mm + 0 ... 0.2 mm: print and try it before the rails")
+        printed("jig_bevel_guide", "jig_bevel_guide", _bevel_guide(params), twin=False, frame="own",
+                label=f"Bevel guide: sandpaper on its leaning face, {dihedral(params):.2f} deg, for the root ribs' edges")
         if params["wing_construction"] != "H":
             for i in range(len(ys)):
                 printed(f"jig_nose_gauge_{i:02d}", "jig_nose_gauge", _nose_gauge(params, i), lay=_rx(np.pi / 2), twin=False,
@@ -1159,10 +1175,7 @@ def synthesized_flat_parts(params) -> list:
                 x, zu, zl = outer_section(params, y)
                 xs = float(geo.spar_x(params, y / hs)) * MM
                 keep = x <= xs
-                for side, z in (("top", zu), ("bottom", zl)):  # One under each sheet
-                    arc = float(np.sum(np.hypot(np.diff(x[keep]), np.diff(z[keep]))))
-                    flat(f"riblet_{i:02d}_{k + 1}_{side}", "riblet", riblet_t,
-                         [(0, 0), (arc, 0), (arc, sv.riblet_depth * MM), (0, sv.riblet_depth * MM)], (1.0, 0.0))
+                flat(f"riblet_{i:02d}_{k + 1}", "riblet", riblet_t, np.vstack([np.stack([x[keep], zl[keep]], 1), np.stack([x[keep], zu[keep]], 1)[:0:-1]]), (1.0, 0.0))
         piece = ROOM[0]
         y0 = 0.0
         k = 0

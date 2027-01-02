@@ -427,7 +427,8 @@ def rib_xz(part: FlatPart, uv) -> np.ndarray:
     uv = np.asarray(uv, dtype=float)
     P = None if part.placement is None else np.asarray(part.placement, dtype=float)
     if P is not None and abs(P[0, 0]) > 0.99 and P[2, 1] > 0.9:
-        return np.stack([P[0, 3] + P[0, 0] * uv[:, 0], P[2, 3] + uv[:, 1]], axis=1)
+        z = P[2, 3] + (0 if part.slant is None else part.thickness * np.cross(P[:3, 0], P[:3, 1])[2])  # Of the face that the outline is on
+        return np.stack([P[0, 3] + P[0, 0] * uv[:, 0], z + uv[:, 1]], axis=1)
     return to_frame(part, uv)[:, [0, 2]]
 
 
@@ -687,7 +688,7 @@ def sheet_plan(params, perf, ctx):
             page.polygon(P(q[:, 0], q[:, 1]), fill=COLORS["le_strip"], lw=THIN, zorder=5)
         legend.append("triangles behind the spar: gussets of the rib tails outboard of the web, at ribs " + ", ".join(str(n) for n in sorted({int(p.name.split("_")[1]) for p in gussets})) + " (on the spar schedule, enlarged)")
     if riblets:
-        legend.append(f"- (light brown, ahead of the spar) riblets: {len(riblets)} a half, on the D-box's top and bottom sheets; "
+        legend.append(f"- (light brown, ahead of the spar) riblets: {len(riblets)} a half, ribs of the D-box alone; "
                       "their table is after the ribs, full size")
     legend = [ln for item in legend for ln in textwrap.wrap(item, int(page.width / CHAR), subsequent_indent="    ")]
     page.text((EDGE, y_dim - 0.45), "\n".join(legend))
@@ -720,14 +721,15 @@ def _riblet_table(params, parts, pages, page, y_top):
     if not riblets:
         return
     sv = con.settings_of(params)
-    stations = {}
-    for r in riblets:
-        stations.setdefault(r["y"], []).append(r)
-    header = ["riblets", "y", "x from", "x to", "length", "height top/bottom"]
-    rows = [["".join(c for c in q[0]["name"] if c.isdigit()), f"{y:.1f}", f"{q[0]['x0']:.1f}", f"{q[0]['x1']:.1f}", f"{q[0]['x1'] - q[0]['x0']:.1f}",
-             "/".join(f"{r['height']:.2f}" for r in sorted(q, key=lambda r: "top" not in r["name"]))] for y, q in stations.items()]
-    note = (f"Riblet table [mm]: at each y one on the D-box's top sheet and one on its bottom sheet, x{bom.copies(riblets[0]['part'])} each (L and R). x from the root's leading edge: they run from the "
-            f"leading-edge strip to the spar caps. {sv.riblet_sheet * MM:.3g} balsa, grain along x, {sv.riblet_depth * MM:.3g} deep under the sheet, or to mid-depth where the nose is too shallow for two. Height: of the piece as cut, its curve included.")
+    header = ["riblet", "y", "x from", "x to", "length", "height", "hole"]
+
+    def hole(p):
+        return " x ".join(f"{v:.1f}" for v in np.ptp(rib_xz(p, p.holes[0]), axis=0)) if p.holes else "none"
+
+    rows = [["".join(c for c in r["name"] if c.isdigit()), f"{r['y']:.1f}", f"{r['x0']:.1f}", f"{r['x1']:.1f}", f"{r['x1'] - r['x0']:.1f}", f"{r['height']:.2f}", hole(r["part"])] for r in riblets]
+    note = (f"Riblet table [mm]: x{bom.copies(riblets[0]['part'])} each (L and R). x from the root's leading edge: they run from the "
+            f"leading-edge strip to the web, notched for the spar caps, or to the caps' front edges outboard of it. {sv.riblet_sheet * MM:.3g} balsa, grain along x, in one piece from sheet to sheet. Hole: as long and as high, "
+            f"{sv.riblet_depth * MM:.3g} of balsa above and below it. Height: of the piece as cut, its curve included.")
     ncol = max(1, int(page.width // (_table_width(header, rows) + 0.3)))
     if y_top - page.bottom < (-(-len(rows) // ncol) + 6) * LINE:
         page = Page("Ribs: riblet table", LETTER, "none")
@@ -752,7 +754,7 @@ def sheet_ribs(params, perf, ctx):
     x_cursor, y_cursor, row_h = None, None, 0
     s = 1 / IN
     sub = (f"{sv.rib_sheet * MM:.3g} mm ({Fraction(round(sv.rib_sheet / 0.0254 * 64), 64)} in) balsa, grain along the chord (arrow). "
-           "Each rib as it stands on the building board (dashed): its tabs' feet on the board.")
+           "Each rib as it stands on the building board (dashed): its tabs' feet on the board.\nRib 0 is drawn as it is cut, its strips where they lie once its edges are beveled (Detail: root ribs).")
     builtup = _lane("builtup")
     if sv.construction in ("A", "A'") and builtup is not None and hasattr(builtup, "station"):
         # The nose's front: the LE strip's aft face (its seat), from the airfoil's LE along the chord
@@ -787,8 +789,7 @@ def sheet_ribs(params, perf, ctx):
         origin = np.array([x_cursor + 0.45 - lo[0] * s, y_cursor - 0.5 - hi[1] * s])
         Q = lambda pts: origin + s * np.asarray(pts)  # noqa: E731
         for p in r["pieces"]:
-            pts = rib_xz(p, p.outline)
-            page.polygon(Q(pts), lw=THIN * 1.5, fill=COLORS["rib"], zorder=3)
+            page.polygon(Q(rib_xz(p, p.as_cut().outline)), lw=THIN * 1.5, fill=COLORS["rib"], zorder=3)
             for hole in p.holes:
                 page.polygon(Q(rib_xz(p, hole)), lw=THIN, fill="w", zorder=4)
             for m in p.marks:
@@ -807,7 +808,7 @@ def sheet_ribs(params, perf, ctx):
             page.dimension(Q([lo[0], hi[1]]), Q([xsp, hi[1]]), 0.1, f"spar {xsp - lo[0]:.1f}")
         for p in _of(ctx["parts"], "rib_cap", kind=StockPart):  # The carbon on its edges
             if p.name.startswith((f"rib_cap_{r['n']:02d}_", f"rib_joint_{r['n']:02d}")):
-                page.line(Q(np.asarray(p.path)[:, [0, 2]]), color="#b03030" if "joint" in p.name else "k", lw=OUTLINE, zorder=6)
+                page.line(Q(np.asarray(p.path)[:, [0, 2]] / [1.0, np.asarray(r["pieces"][0].placement)[2, 1]]), color="#b03030" if "joint" in p.name else "k", lw=OUTLINE, zorder=6)
         for (xt, wt), ht in zip(r["tabs"], r["tab_heights"]):
             page.dimension(Q([xt + wt / 2, zb]), Q([xt + wt / 2, zb + ht]), -0.12, f"{ht:.1f}")
         x_cursor += need_w
@@ -850,7 +851,7 @@ def _layer_thickness(params, group, y, parts=(), material=None):
     if group == "rib":
         return f"{sv.rib_sheet * MM:.3g} balsa"
     if group == "riblet":
-        return f"{sv.riblet_sheet * MM:.3g} balsa, {sv.riblet_depth * MM:.3g} deep below the D-box's sheet, or to mid-depth"
+        return f"{sv.riblet_sheet * MM:.3g} balsa, {sv.riblet_depth * MM:.3g} deep above and below its hole"
     if group == "rib_cap":
         return f"carbon {hw.rib_cap_width * MM:.2g} x {params['rib_cap_thickness'] * MM:.2g}"
     if group == "core":
@@ -1738,7 +1739,7 @@ def generic_mass_rows(params, parts) -> list:
 MASS_REASONS = dict(
     wing_ribs="the CAD ribs are discrete (whole ribs at their stations, with their notches and seats; counted without "
               "their jig tabs, which are cut off); the model's are continuous in the spacing (section area / s)",
-    wing_riblets="discrete in CAD, round(s / riblet spacing) - 1 a bay under each D-box sheet; continuous in the model",
+    wing_riblets="discrete in CAD, round(s / riblet spacing) - 1 a bay; continuous in the model",
 )
 
 
