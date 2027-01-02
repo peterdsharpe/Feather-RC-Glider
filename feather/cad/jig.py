@@ -14,7 +14,7 @@ top sheet, pressed down into the cradle. Everything lifts straight up:
   front seat. On H, whose nose lies in foam, a rail of their own joins them (`jig_rail`);
 - rest (`jig_rest`) under the trailing-edge strip, whose top is at the height of the strip at every rib, ruled
   between ribs, with a lip behind it, pockets for the strip's splices and the ribs' ends, and each rib's rear seat;
-- a seat: a floor of the shape of the bottom cap's outer face, `SEAT` long, and at its end toward the other seat, clear of the gussets, a cheek on either side, as far apart as the rib
+- a seat: a floor as wide as the rib, of the shape of the bottom cap's outer face, `SEAT` long, and at its end toward the other seat, clear of the gussets, a cheek on either side, as far apart as the rib
   sheet is thick and a fit allowance (`FIT`), which holds the rib at its station (y) and upright. The rest shows light under a cap that does not lie on it.
   Along the chord the rib is held by what it is glued to: its notch by the spar cap, its end by the trailing-edge strip. The root rib stands in
   the plane of symmetry, canted by the dihedral: its seats lean as it does and are open inboard;
@@ -70,6 +70,7 @@ SEAT_OFF = 2.0  # [mm] From a seat to the joints at either end of the rib's tail
 CHEEK = (3.0, 3.0)  # [mm] Thick, and high over a seat's floor (judged), but under the rib's top edge by `CHEEK_UNDER`
 CHEEK_SHARE = 0.4  # Of a seat's length (judged), or as much as the gussets leave, `CHEEK_MIN` [mm] at least
 CHEEK_MIN = 2.0
+PLINTH = 1.0  # [mm] The height of a seat's floor over what is beside it, under the gussets (judged)
 CHEEK_UNDER = 0.5  # [mm] (judged: clear of the top cap's glue)
 LEDGE = 1.0  # [mm] What joins the front seats to the cradle, or to one another, under the lowest of their floors (judged)
 REST_WIDTH = 8.0  # [mm] Of a rest, chordwise (judged)
@@ -457,6 +458,12 @@ def _seat_room(params, i, x0, x1) -> cq.Solid:
     return _leaning([*line, (line[-1, 0], line[:, 1].max() + 50), (line[0, 0], line[:, 1].max() + 50)], y0, lean, rib_sheet(params) + FIT)
 
 
+def _plinth(params, i, x0, x1) -> cq.Solid:
+    """The top of rib i's seat from x0 to x1 [mm], as wide as its slot."""
+    line = _floor(params, i, x0, x1)
+    return _leaning([*(line - [0.0, 2 * PLINTH]), *line[::-1]], *rib_plane(params, i), rib_sheet(params) + FIT)
+
+
 def _seat(params, i, x0, x1) -> cq.Solid:
     """Rib i's seat from x0 to x1 [mm], on the board."""
     zb, (y0, cant) = board_z(params), rib_plane(params, i)
@@ -464,8 +471,8 @@ def _seat(params, i, x0, x1) -> cq.Solid:
     wide = rib_sheet(params) + FIT + 2 * CHEEK[0]
     line = _floor(params, i, x0, x1)
     held = line[(line[:, 0] > a - 0.01) & (line[:, 0] < b + 0.01)]
-    out = _leaning([(x0, zb), (x1, zb), *line[::-1]], y0, cant, wide)
-    out = out.fuse(_leaning([(a, zb), (b, zb), *(held + [0.0, high])[::-1]], y0, cant, wide)).cut(_seat_room(params, i, x0, x1))
+    out = _leaning([(x0, zb), (x1, zb), *(line - [0.0, PLINTH])[::-1]], y0, cant, wide)
+    out = out.fuse(_plinth(params, i, x0, x1), _leaning([(a, zb), (b, zb), *(held + [0.0, high])[::-1]], y0, cant, wide)).cut(_seat_room(params, i, x0, x1))
     return out.cut(_root_cutter(params)) if i == 0 else out
 
 
@@ -504,7 +511,9 @@ def _rest(params) -> Strip:
             floor[0] = (rest.y[0] - 1, floor[0][1])
         rest.slots.append(_prism([(lo, y, z) for y, z in floor] + [(lo, floor[-1][0], top), (lo, floor[0][0], top)], (hi - lo, 0, 0)))
     corner = _builtup().CORNER + CLEAR  # And room for the gusset in the tip's corner, ahead of the strip
-    rest.slots += [cq.Solid.makeBox(x[-1] + 0.5 - lo, corner + 1, 1000, cq.Vector(lo, ys[-1] - corner, under)), _root_cutter(params)]
+    inner = _builtup().station(params, float(ys[-1]) - corner)
+    plan = [(lo, ys[-1] + 1), (lo, ys[-1] - corner), (float(inner.to_half(np.array([inner.x_te, 0.0]))[0]) + 0.3, ys[-1] - corner), (x[-1] + 0.3, ys[-1] + 1)]
+    rest.slots += [_prism([(*q, under) for q in plan], (0, 0, 1000)), _root_cutter(params)]
     rest.seats = tuple(_seat(params, i, *rear) for i, (_, rear) in enumerate(seats(params)))
     return rest
 
@@ -679,8 +688,11 @@ def _stand(params, i, y0, y1) -> cq.Solid:
     for x0, x1 in near:
         a, b, high = _cheeks(params, i, x0, x1)
         line = _floor(params, i, x0, x1)
-        seat = wall(line).fuse(wall(line[(line[:, 0] > a - 0.01) & (line[:, 0] < b + 0.01)] + [0.0, high]))
-        out = out.fuse(seat.cut(transformed(_seat_room(params, i, x0, x1), _rx(g))))
+        seat = wall(line - [0.0, PLINTH]).fuse(wall(line[(line[:, 0] > a - 0.01) & (line[:, 0] < b + 0.01)] + [0.0, high]))
+        plinth = transformed(_plinth(params, i, x0, x1), _rx(g))
+        if i == 0:  # The right one's half, between the two
+            plinth = plinth.intersect(cq.Solid.makeBox(1e3, 50, 1e3, cq.Vector(-100, 0, -500)))
+        out = out.fuse(seat.cut(transformed(_seat_room(params, i, x0, x1), _rx(g))), plinth)
     return out
 
 

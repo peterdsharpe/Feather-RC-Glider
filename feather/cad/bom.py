@@ -219,7 +219,7 @@ def stock_to_buy(params, parts) -> list[dict]:
     for (material, t), n in sheets.items():
         long = sum(copies(p) for p in by_hand if p.material == material and abs(p.thickness - t) < 0.01)  # One of each sheet
         covers([p for p in flown if isinstance(p, FlatPart) and p.material == material and abs(p.thickness - t) < 0.01])
-        out.append((f"{material} sheet, {t:.2f} mm (1/{round(25.4 / t)} in)", f"{hw.balsa_sheet_width * 1e3:.0f} x {BALSA_LENGTH:.0f}", (f"{long} for the D-box, each cut by hand in one length; " if long else "") + f"the mats take {n} sheets, cut to {hw.cricut_wood[1] * 1e3:.0f}" + (f", {narrow[material, t]} of them also to {min(nesting.SHEETS) * 1e3:.0f} wide" if narrow[material, t] else ""), _with_spare(n + long)))
+        out.append((f"{material} sheet, {t:.2f} mm (1/{round(25.4 / t)} in)", f"{hw.balsa_sheet_width * 1e3:.0f} x {BALSA_LENGTH:.0f}", (f"{long} for the D-box, each cut by hand in one length; " if long else "") + f"the mats take {n} sheet{'s' if n > 1 else ''}, cut to {hw.cricut_wood[1] * 1e3:.0f}" + (f", {narrow[material, t]} of them also to {min(nesting.SHEETS) * 1e3:.0f} wide" if narrow[material, t] else ""), _with_spare(n + long)))
     ### Strips and rods
     strips = {}
     for p in covers([p for p in flown if isinstance(p, StockPart) and p.material in ("balsa", "carbon") and p.group != "fastening" and p.stock]):

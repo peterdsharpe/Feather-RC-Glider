@@ -870,7 +870,7 @@ def test_what_hands_and_grass_meet_is_closed(name, bays, span):
             z = float(st.to_half(np.array([[xc, st.z_upper(0.0, xc)]]))[0, 1])
             assert shapes["dbox_top_0"].isInside(cq.Vector(x, y, z - 0.05), 1e-4) and not shapes["dbox_top_0"].isInside(cq.Vector(x, y, z + 0.1), 1e-4), (x, y)
     for n in ("rib_00_tail", "rib_cap_00_top", "root_gusset"):
-        assert assembly.part_shape(parts[n]).intersect(shapes["dbox_top_0"]).Volume() < 0.1, n
+        assert assembly.part_shape(parts[n]).intersect(shapes["dbox_top_0"]).Volume() < (0.6 if "cap" in n else 0.1), n  # (The cap is pressed into it over the spar cap)
     heads = sum(np.pi * (s["head"][0] / 2) ** 2 for s in wing_mount.screws.values()) / 2 * parts["dbox_top_0"].thickness
     whole = b.formed_shape(parts["dbox_top_0"]).Volume()
     assert 0.8 * heads < whole - shapes["dbox_top_0"].Volume() < 1.8 * heads
